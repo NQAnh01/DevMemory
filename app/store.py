@@ -1,0 +1,402 @@
+"""Markdown is authoritative. The index contains no search or chat history."""
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import RLock
+from typing import Literal
+
+import sqlite_vec
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .embedding import Encoder
+
+Kind = Literal["bug", "flow", "architecture", "rule"]
+SLUG = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+SECRET = re.compile(
+    r"(?i)-----BEGIN [^\n]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}|\b(?:password|api_key|access_token|secret)\s*[:=]\s*\S+|\bbearer\s+[\w.-]{12,}|\w+://[^\s/]+:[^\s/]+@"
+)
+FOLDERS = {
+    "bug": "Bugs",
+    "flow": "Flows",
+    "rule": "Rules",
+    "architecture": "Architecture",
+}
+
+
+def slug(value):
+    if not re.fullmatch(SLUG, value):
+        raise ValueError("ID chỉ gồm a-z, 0-9, gạch ngang và gạch dưới.")
+    return value
+
+
+def clean(text):
+    if SECRET.search(text) or "\x00" in text:
+        raise ValueError(
+            "Nội dung có thể chứa thông tin bí mật hoặc ký tự không hợp lệ."
+        )
+    return text
+
+
+class Note(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Kind
+    key: str = Field(pattern=SLUG)
+    title: str = Field(min_length=1, max_length=160)
+    body: str = Field(
+        min_length=1,
+        max_length=24000,
+        description="Tóm tắt kiến thức đã xác minh, không chép prompt, lịch sử chat hoặc token.",
+    )
+    status: Literal["open", "fixed", "verified", "draft"] = "draft"
+    evidence: str = Field(default="", max_length=2000)
+    files: list[str] = Field(default_factory=list, max_length=48)
+    revision: str = Field(default="", pattern=r"^(?:[a-f0-9]{7,40})?$")
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.status not in (
+            ("open", "fixed") if self.kind == "bug" else ("verified", "draft")
+        ):
+            raise ValueError("Bug dùng open/fixed. Ghi chú khác dùng verified/draft.")
+        if self.status in ("fixed", "verified") and not self.evidence:
+            raise ValueError("Cần bằng chứng kiểm thử hoặc đối chiếu mã nguồn.")
+        for path in self.files:
+            if (
+                not path
+                or len(path) > 350
+                or Path(path).is_absolute()
+                or ".." in Path(path).parts
+                or ".env" in path
+            ):
+                raise ValueError("Đường dẫn tệp tương đối không hợp lệ.")
+        clean("\n".join([self.title, self.body, self.evidence, *self.files]))
+        return self
+
+    def render(self):
+        meta = self.model_dump(exclude={"body"})
+        meta["updated"] = datetime.now(UTC).isoformat(timespec="seconds")
+        return (
+            "---\n"
+            + yaml.safe_dump(meta, allow_unicode=True, sort_keys=False)
+            + "---\n"
+            + self.body
+            + "\n"
+        )
+
+
+def projects(root):
+    conf = root / "config/projects.yaml"
+    docs = (
+        yaml.safe_load(conf.read_text())["projects"]
+        if conf.exists()
+        else {"demo": {"name": "Demo", "roots": []}}
+    )
+    if not isinstance(docs, dict) or not docs:
+        raise ValueError("Cần ít nhất một dự án.")
+    for p, v in docs.items():
+        slug(p)
+        if (
+            not isinstance(v.get("name"), str)
+            or not isinstance(v.get("roots", []), list)
+            or any(not Path(r).is_absolute() for r in v.get("roots", []))
+        ):
+            raise ValueError("Kiểm tra tên và roots trong projects.yaml")
+    return docs
+
+
+class Store:
+    def __init__(self, root=Path(".")):
+        self.root = root.resolve()
+        self.vault = self.root / "vault"
+        self.encoder = Encoder(self.root / "models")
+        self.lock = RLock()
+        self.issues = {}
+        (self.root / "data").mkdir(exist_ok=True)
+        self.db = sqlite3.connect(self.root / "data/memory.db", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.enable_load_extension(True)
+        sqlite_vec.load(self.db)
+        self.db.enable_load_extension(False)
+        self.db.executescript("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, project TEXT, kind TEXT, key TEXT,
+          title TEXT, status TEXT, updated TEXT, hash TEXT, stamp TEXT, payload TEXT,
+          UNIQUE(project,kind,key));
+        CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5(title, content, tokenize='unicode61 remove_diacritics 2');
+        CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, note INTEGER REFERENCES notes ON DELETE CASCADE,
+          passage TEXT, embedding BLOB);
+        CREATE INDEX IF NOT EXISTS by_note ON chunks(note);
+        CREATE TRIGGER IF NOT EXISTS clear_terms AFTER DELETE ON notes BEGIN
+          DELETE FROM terms WHERE rowid=old.id;
+        END;
+        """)
+
+    def close(self):
+        self.encoder.close()
+        self.db.close()
+
+    def identify(self, workspace):
+        path = Path(os.path.normpath(workspace))
+        matches = [
+            (len(Path(r).parts), p)
+            for p, v in projects(self.root).items()
+            for r in v.get("roots", [])
+            if path.is_relative_to(Path(r))
+        ]
+        if not matches:
+            raise ValueError("Workspace chưa đăng ký.")
+        best = max(matches)[0]
+        matched = {p for score, p in matches if score == best}
+        if len(matched) != 1:
+            raise ValueError("Workspace trùng nhiều dự án.")
+        return matched.pop()
+
+    def folder(self, project, kind):
+        if project not in projects(self.root):
+            raise ValueError("Dự án chưa đăng ký.")
+        folder = self.vault / "Projects" / slug(project) / FOLDERS[kind]
+        if folder.resolve() != folder:
+            raise ValueError("Không hỗ trợ liên kết tượng trưng trong Vault.")
+        return folder
+
+    def read_file(self, file):
+        if file.is_symlink() or not file.is_file() or file.stat().st_size > 160000:
+            raise ValueError("Tệp không hợp lệ.")
+        raw = file.read_bytes()
+        return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+
+    def save(self, project, note, expected_hash=""):
+        with self.lock:
+            folder = self.folder(project, note.kind)
+            folder.mkdir(parents=True, exist_ok=True)
+            file = folder / (note.key + ".md")
+            if file.is_symlink():
+                raise ValueError("Không ghi đè liên kết.")
+            old = self.read_file(file)[1] if file.exists() else ""
+            if old != expected_hash:
+                raise ValueError(
+                    "Ghi chú đã thay đổi hoặc tồn tại. Đọc lại trước khi cập nhật."
+                )
+            raw = note.render()
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=folder, delete=False
+            ) as tmp:
+                tmp.write(raw)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            try:
+                if old:
+                    if self.read_file(file)[1] != old:
+                        raise ValueError("Xung đột chỉnh sửa.")
+                    os.replace(tmp.name, file)
+                else:
+                    os.link(tmp.name, file)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
+            self.sync(project)
+            return {
+                "path": str(file.relative_to(self.vault)),
+                "hash": hashlib.sha256(raw.encode()).hexdigest(),
+            }
+
+    def sync(self, project, force=False):
+        with self.lock, self.db:
+            known = {
+                (r["kind"], r["key"]): r
+                for r in self.db.execute(
+                    "SELECT id,kind,key,stamp FROM notes WHERE project=?", (project,)
+                )
+            }
+            errors = []
+            for kind in FOLDERS:
+                folder = self.folder(project, kind)
+                for file in folder.glob("*.md"):
+                    old = known.pop((kind, file.stem), None)
+                    try:
+                        if file.is_symlink():
+                            raise ValueError()
+                        stat = file.stat()
+                        stamp = f"{stat.st_mtime_ns}:{stat.st_size}:{stat.st_ino}"
+                        if old and old["stamp"] == stamp and not force:
+                            continue
+                        text, digest = self.read_file(file)
+                        normalized = text.replace("\r\n", "\n")
+                        if not normalized.startswith("---\n"):
+                            raise ValueError()
+                        front, body = normalized[4:].split("\n---\n", 1)
+                        meta = yaml.safe_load(front)
+                        updated = str(meta.pop("updated", ""))[:32]
+                        note = Note(**meta, body=body)
+                        if note.kind != kind or note.key != file.stem:
+                            raise ValueError()
+                    except (
+                        OSError,
+                        ValueError,
+                        TypeError,
+                        AttributeError,
+                        yaml.YAMLError,
+                        RecursionError,
+                    ):
+                        errors.append(str(file.relative_to(self.vault)))
+                        if old:
+                            self.db.execute(
+                                "DELETE FROM notes WHERE id=?", (old["id"],)
+                            )
+                        continue
+                    if old:
+                        self.db.execute("DELETE FROM notes WHERE id=?", (old["id"],))
+                    row = self.db.execute(
+                        "INSERT INTO notes VALUES(NULL,?,?,?,?,?,?,?,?,?)",
+                        (
+                            project,
+                            kind,
+                            note.key,
+                            note.title,
+                            note.status,
+                            updated,
+                            digest,
+                            stamp,
+                            note.model_dump_json(),
+                        ),
+                    ).lastrowid
+                    content = " ".join(
+                        [note.key, note.body, note.evidence, *note.files]
+                    )
+                    self.db.execute(
+                        "INSERT INTO terms(rowid,title,content) VALUES(?,?,?)",
+                        (
+                            row,
+                            note.title.replace("đ", "d").replace("Đ", "D"),
+                            content.replace("đ", "d").replace("Đ", "D"),
+                        ),
+                    )
+                    self.db.executemany(
+                        "INSERT INTO chunks(note,passage) VALUES(?,?)",
+                        [
+                            (row, note.title + " " + content[i : i + 850])
+                            for i in range(0, len(content), 720)
+                        ],
+                    )
+            self.db.executemany(
+                "DELETE FROM notes WHERE id=?", [(r["id"],) for r in known.values()]
+            )
+            self.issues[project] = errors
+            return errors
+
+    def get(self, project, kind, key):
+        with self.lock:
+            self.sync(project)
+            r = self.db.execute(
+                "SELECT * FROM notes WHERE project=? AND kind=? AND key=?",
+                (project, kind, slug(key)),
+            ).fetchone()
+            if not r:
+                raise ValueError("Không tìm thấy ghi chú hợp lệ.")
+            return dict(json.loads(r["payload"]), hash=r["hash"], updated=r["updated"])
+
+    def index(self, project, budget=16):
+        with self.lock:
+            self.sync(project)
+            rows = self.db.execute(
+                "SELECT c.id,passage FROM chunks c JOIN notes n ON n.id=c.note WHERE project=? AND embedding IS NULL ORDER BY c.id LIMIT ?",
+                (project, budget),
+            ).fetchall()
+            for i in range(0, len(rows), 4):
+                batch = rows[i : i + 4]
+                vectors = self.encoder.encode(
+                    ["passage: " + r["passage"] for r in batch]
+                )
+                if not vectors:
+                    break
+                with self.db:
+                    self.db.executemany(
+                        "UPDATE chunks SET embedding=? WHERE id=?",
+                        [(v, r["id"]) for v, r in zip(vectors, batch)],
+                    )
+            return self.db.execute(
+                "SELECT count(*) FROM chunks c JOIN notes n ON n.id=c.note WHERE project=? AND embedding IS NULL",
+                (project,),
+            ).fetchone()[0]
+
+    def search(self, project, query="", kind="", semantic=True, limit=10):
+        with self.lock:
+            query = query.strip()[:400]
+            self.sync(project)
+            params = (project, kind, kind)
+            where = "project=? AND (?='' OR kind=?)"
+            words = re.findall(r"[^\W_]+", query.lower().replace("đ", "d"))[:24]
+            mode = "recent"
+            pending = None
+            if not query:
+                ids = [
+                    r[0]
+                    for r in self.db.execute(
+                        f"SELECT id FROM notes WHERE {where} ORDER BY updated DESC,id DESC LIMIT ?",
+                        (*params, limit),
+                    )
+                ]
+            else:
+                mode = "keyword"
+                ranks = {}
+
+                def add(rows):
+                    for rank, r in enumerate(rows):
+                        ranks[r[0]] = ranks.get(r[0], 0) + 1 / (20 + rank)
+
+                if words:
+                    match = " OR ".join('"' + w + '"*' for w in words)
+                    add(
+                        self.db.execute(
+                            f"SELECT notes.id FROM terms JOIN notes ON notes.id=terms.rowid WHERE {where} AND terms MATCH ? ORDER BY bm25(terms,4,1) LIMIT 50",
+                            (*params, match),
+                        )
+                    )
+                if (
+                    semantic
+                    and self.encoder.state != "missing"
+                    and self.db.execute(
+                        f"SELECT 1 FROM notes WHERE {where} LIMIT 1", params
+                    ).fetchone()
+                ):
+                    pending = self.index(project)
+                    vectors = (
+                        []
+                        if self.encoder.state == "error" and pending
+                        else self.encoder.encode(["query: " + query])
+                    )
+                    if vectors:
+                        mode = "hybrid"
+                        add(
+                            self.db.execute(
+                                f"""SELECT n.id,min(vec_distance_cosine(embedding,?)) d FROM chunks c
+                          JOIN notes n ON n.id=c.note WHERE {where} AND embedding IS NOT NULL
+                          GROUP BY n.id ORDER BY d LIMIT 50""",
+                                (vectors[0], *params),
+                            )
+                        )
+                ids = sorted(ranks, key=ranks.get, reverse=True)[:limit]
+            items = []
+            for i in ids:
+                r = self.db.execute(
+                    "SELECT kind,key,title,status,updated,payload FROM notes WHERE id=? AND project=?",
+                    (i, project),
+                ).fetchone()
+                if r:
+                    item = dict(r)
+                    item["excerpt"] = json.loads(item.pop("payload"))["body"][:210]
+                    items.append(item)
+            return {
+                "items": items,
+                "mode": mode,
+                "pending": pending,
+                "issues": self.issues[project],
+                "encoder": self.encoder.state,
+            }

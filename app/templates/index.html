@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevMemory · Kho kiến thức</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/dashboard.js"></script>
+</head>
+<body>
+<header><div class="wrap"><strong><span>◈</span> DevMemory</strong><small id="engine">{{ encoder }}</small></div></header>
+<main class="wrap">
+<div class="heading"><div><small>WORKSPACE &nbsp; / &nbsp; LOCAL</small><h1>Kho kiến thức</h1></div>
+<label>Dự án <select id="project">{% for id,p in projects.items() %}<option value="{{id}}">{{p.name}}</option>{% endfor %}</select></label></div>
+<section id="stats"></section>
+<form><input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off">
+<select id="kind" aria-label="Loại ghi chú"><option value="">Tất cả</option><option value="bug">Lỗi</option><option value="flow">Luồng</option><option value="architecture">Kiến trúc</option><option value="rule">Quy tắc</option></select>
+<button>Tìm kiếm</button></form>
+<label><input type="checkbox" id="semantic" checked> Tìm theo ngữ nghĩa khi có model E5</label>
+<p id="info" role="status"></p>
+<section id="notes"></section>
+<footer>Obsidian · vault/Projects/ &nbsp; / &nbsp; MCP · 127.0.0.1:8765/mcp</footer>
+</main>
+<dialog><button id="close">Đóng</button><h2></h2><pre></pre></dialog>
+</body></html>

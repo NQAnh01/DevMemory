@@ -1,0 +1,9 @@
+projects:
+  erp:
+    name: ERP
+    roots:
+      - /home/user/Projects/ERP/api
+      - /home/user/Projects/ERP/client
+  shared:
+    name: Kiến thức dùng chung
+    roots: []

@@ -1,0 +1,151 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.store import Note, Store
+
+
+@pytest.fixture()
+def memory(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/projects.yaml").write_text(
+        "projects:\n  a: {name: One, roots: [/code/api, /code/ui]}\n  b: {name: Two, roots: [/code/api/sub]}"
+    )
+    store = Store(tmp_path)
+    yield store
+    store.close()
+
+
+def bug(title="Đơn hàng bị trừ tồn kho hai lần"):
+    return Note(
+        kind="bug",
+        key="duplicate",
+        title=title,
+        body="Hai worker cùng xử lý.",
+        status="open",
+    )
+
+
+def test_scope(memory):
+    assert memory.identify("/code/api/sub/test") == "b"
+    assert memory.identify("/code/ui") == "a"
+    with pytest.raises(ValueError):
+        memory.identify("/code/api2")
+    memory.save("a", bug())
+    assert memory.search("a", "don hang")["items"][0]["key"] == "duplicate"
+    assert not memory.search("b", "don hang")["items"]
+    with pytest.raises(ValueError):
+        memory.search("../a", "x")
+
+
+def test_external_edits(memory):
+    result = memory.save("a", bug())
+    file = memory.vault / result["path"]
+    file.write_text(file.read_text() + "\nObsidian edit")
+    with pytest.raises(ValueError):
+        memory.save("a", bug(), result["hash"])
+    assert memory.search("a", "obsidian")["items"]
+    memory.sync("a", True)
+    assert len(memory.search("a", "obsidian")["items"]) == 1
+    file.unlink()
+    assert not memory.search("a", "obsidian")["items"]
+
+
+def test_duplicate_and_update(memory):
+    first = memory.save("a", bug())
+    with pytest.raises(ValueError):
+        memory.save("a", bug())
+    new = memory.save("a", bug("New title"), first["hash"])
+    assert new["hash"] != first["hash"]
+    assert not memory.search("a", "kho")["items"]
+
+
+def test_invalid(memory):
+    with pytest.raises(ValueError):
+        bug("api_key=placeholder")
+    with pytest.raises(ValueError):
+        Note(kind="bug", key="b", title="Bug", status="fixed", body="Untested")
+    with pytest.raises(ValueError):
+        Note(kind="prompt", key="b", title="No", body="No")
+    folder = memory.folder("a", "bug")
+    folder.mkdir(parents=True)
+    (folder / "x.md").symlink_to(memory.root / "config/projects.yaml")
+    assert len(memory.sync("a")) == 1
+
+
+def test_web(memory):
+    with TestClient(create_app(memory.root), base_url="http://127.0.0.1:8765") as c:
+        assert "DevMemory" in c.get("/").text
+        assert c.get("/health", headers={"Host": "evil.example"}).status_code == 403
+        assert (
+            c.post(
+                "/search",
+                headers={"Origin": "https://evil.example"},
+                json={"project": "a"},
+            ).status_code
+            == 403
+        )
+        memory.save("b", bug())
+        assert c.post("/search", json={"project": "b"}).json()["open"] == 1
+        assert c.get("/notes/b/bug/duplicate").json()["title"] == bug().title
+
+
+@pytest.mark.skipif(
+    not Path("models/model_quantized.onnx").exists(),
+    reason="Download E5 for integration test",
+)
+def test_semantic_and_idle(memory):
+    memory.encoder.folder = Path("models")
+    memory.encoder.idle = 2
+    memory.save("a", bug())
+    memory.save("b", bug("Chỉ dành cho B"))
+    result = memory.search("a", "lượng hàng hóa giảm bất thường")
+    assert result["mode"] == "hybrid" and result["pending"] == 0
+    assert [n["title"] for n in result["items"]] == [bug().title]
+    memory.encoder.proc.join(timeout=20)
+    assert memory.encoder.state == "sleeping"
+
+
+def test_mcp(memory):
+    with TestClient(
+        create_app(memory.root), base_url="http://127.0.0.1:8765"
+    ) as client:
+
+        def rpc(name, args):
+            response = client.post(
+                "/mcp",
+                headers={"Accept": "application/json, text/event-stream"},
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "memory_" + name, "arguments": args},
+                },
+            )
+            assert response.status_code == 200
+            result = response.json()["result"]
+            assert not result["isError"], result
+            return result["structuredContent"]
+
+        assert rpc("get_project", {"workspace": "/code/api"})["project"] == "a"
+        saved = rpc("save", {"project": "a", "note": bug().model_dump()})
+        rpc(
+            "resolve_bug",
+            {
+                "project": "a",
+                "key": "duplicate",
+                "expected_hash": saved["hash"],
+                "cause": "Race",
+                "fix": "Lock",
+                "tests": "Passed",
+            },
+        )
+        assert (
+            rpc("get", {"project": "a", "kind": "bug", "key": "duplicate"})["status"]
+            == "fixed"
+        )
+        assert rpc("search", {"project": "b", "query": "kho"})["items"] == []
+        assert rpc("reindex", {"project": "a"})["pending"] == 1
+        assert rpc("check_stale", {"project": "a", "changed_files": []})["review"] == []

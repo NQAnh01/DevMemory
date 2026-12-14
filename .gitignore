@@ -9,3 +9,6 @@ vault/
 models/
 config/projects.yaml
 *.db*
+.env.*
+!.env.example
+.env-*

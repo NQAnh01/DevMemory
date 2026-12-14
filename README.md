@@ -15,22 +15,75 @@ curl -fsS http://127.0.0.1:8765/health
 
 Nếu chưa chọn dự án, chạy `bash setup.sh` rồi sửa `config/projects.yaml`. Script chỉ khởi tạo cấu hình lần đầu. Mỗi lần chạy sẽ kiểm tra model, build image và chờ dịch vụ sẵn sàng. Có thể dùng `SKIP_MODEL=1 bash setup.sh` để bỏ qua bước tải E5. Khi chưa có model, tìm kiếm từ khóa vẫn hoạt động. Để bổ sung E5, chạy `python3 app/download.py`.
 
-- Mở [Dashboard](http://127.0.0.1:8765/) để tìm và đọc ghi chú theo dự án. Trang web không ghi lịch sử tìm kiếm. Chọn một hàng để xem toàn văn.
+- Đăng nhập [Dashboard](http://127.0.0.1:8765/) để tìm và đọc ghi chú theo dự án. Trang web không ghi lịch sử tìm kiếm. Chọn một hàng để xem toàn văn.
 - Trong Obsidian, dùng **Open folder as vault** và chọn thư mục `vault/` của bản clone. Có thể đóng Obsidian khi lập trình.
 - Dữ liệu ban đầu trống. DevMemory chỉ nhận kiến thức từ công cụ MCP và các ghi chú đúng định dạng trong Vault. Không có tiến trình quét code hoặc thu thập cuộc hội thoại.
 
-## Kết nối trình soạn thảo
+## Đăng nhập và nâng cấp từ bản cũ
 
-Chọn cấu hình phù hợp với client bạn dùng. Cả hai cùng trỏ tới MCP Streamable HTTP tại `http://127.0.0.1:8765/mcp`.
-
-**VS Code Chat** — Dùng lệnh `MCP: Open User Configuration` hoặc mở `.vscode/mcp.json`. Gộp mục `servers.devmemory` từ [mcp.json](integrations/mcp.json) vào cấu hình. Dùng `MCP: List Servers` để khởi động và kiểm tra trạng thái. Bật các công cụ DevMemory trong chế độ Agent.
-
-**Codex CLI hoặc extension dùng cấu hình Codex** — Thêm [đoạn TOML](integrations/codex.toml) vào `~/.codex/config.toml` nếu chưa có mục này. Nếu đã cài Codex CLI, có thể đăng ký bằng lệnh sau thay cho chỉnh TOML.
+Bản này bắt buộc đăng nhập dashboard và xác thực Bearer riêng cho MCP. Với bản đã cài, giữ nguyên Vault và cấu hình. Chạy trong thư mục DevMemory bằng tài khoản sở hữu dữ liệu.
 
 ```bash
-codex mcp add devmemory --url http://127.0.0.1:8765/mcp
-codex mcp list
+git pull --ff-only
+bash setup.sh
+code .env
 ```
+
+Nếu chưa có thông tin root, setup tạo `ROOT_USER=root` cùng mật khẩu ngẫu nhiên và tạo `MCP_TOKEN` nếu thiếu. Xem chúng ngay trên máy trong `.env`. Mật khẩu và token là hai bí mật khác nhau. Không chia sẻ file này. Nếu tự cấu hình theo [.env.example](.env.example), phải điền mật khẩu root trước khi chạy. Cấu hình root thiếu một trường hoặc tài khoản không hợp lệ sẽ khiến ứng dụng không khởi động. Tránh chạy lại bản cũ chưa bảo vệ trên cổng công khai.
+
+Đăng nhập ở http://127.0.0.1:8765/login. Phiên tối đa 8 giờ, hết hiệu lực khi đăng xuất hoặc khởi động lại. Đăng nhập sai nhiều lần sẽ bị giới hạn tạm thời. Dùng nút **Ghi chú mới** để tạo ghi chú. Mở một ghi chú và chọn **Chỉnh sửa** để cập nhật. Nếu ai đó đã sửa trước, tải lại để đối chiếu.
+
+| Tài khoản | Quyền trên web và MCP |
+|---|---|
+| ROOT_USER | Đọc, ghi mọi dự án. Có thể gọi memory_reindex qua MCP |
+| USER1, USER2, … | Đọc, tạo và cập nhật trong các project ID liệt kê ở PROJECTS1, PROJECTS2, … |
+| User thiếu PROJECTS tương ứng | Đăng nhập được nhưng không truy cập dữ liệu |
+
+Thêm từng nhóm sau vào `.env`. Thay nội dung trong dấu nháy bằng mật khẩu riêng, tối thiểu 12 ký tự. Các mã dự án phải trùng với khóa trong `config/projects.yaml`. Tên biến có thể viết thường như `user1`, `password1`, `projects1`. Có thể bỏ qua số hoặc xóa một nhóm mà không cần đánh số lại.
+
+```dotenv
+USER1=lan
+PASSWORD1='THAY_MAT_KHAU_RIENG_CHO_LAN'
+PROJECTS1=erp,shared
+
+USER2=minh
+PASSWORD2='THAY_MAT_KHAU_RIENG_CHO_MINH'
+PROJECTS2=erp
+```
+
+User chỉ truy cập web thì bỏ trống hoặc bỏ hẳn `MCP_TOKEN1`, `MCP_TOKEN2`. Muốn dùng MCP, tạo token riêng cho từng user bằng `openssl rand -hex 32` rồi dán vào biến cùng số. Để trống `MCP_TOKEN=` nếu muốn tắt token root. Không dùng chung token, không truyền token root cho user. Token dùng 32–256 ký tự A–Z, a–z, 0–9, gạch ngang hoặc gạch dưới. File .env phải do quản trị viên sửa, lưu dạng văn bản thuần, quyền 600. Dùng dấu nháy đơn với ký tự đặc biệt, tránh nội suy trong Compose.
+
+Sau mỗi lần đổi mật khẩu, token, quyền hoặc tên miền, tạo lại container để nạp file mới và thu hồi các phiên cũ.
+
+```bash
+chmod 600 .env
+docker compose up -d --force-recreate --wait
+```
+
+## Deploy nội bộ hoặc qua HTTPS
+
+Nếu chỉ dùng cá nhân, giữ nguyên bind loopback của Compose. Có thể dùng VPN hoặc SSH tunnel tới máy chủ, ví dụ `ssh -N -L 8765:127.0.0.1:8765 user@server` rồi mở localhost trên máy của bạn. Để hạn chế cả người có thể thấy trang đăng nhập, dùng firewall hoặc mạng riêng.
+
+Khi dùng tên miền, chạy Caddy trên cùng máy chủ, thay `memory.example.com` trong [mẫu Caddy](integrations/Caddyfile.example) bằng tên miền thật. Cấu hình DNS và HTTPS trước, giữ nguyên Host và X-Forwarded-Proto từ proxy đáng tin cậy. Đặt `PUBLIC_ORIGIN=https://memory.example.com` trong .env, không thêm đường dẫn. Tạo lại container như trên. Truy cập dashboard và MCP qua chính tên miền đó. Cookie HTTPS có Secure, HttpOnly, SameSite=Strict. Không chuyển tiếp cổng 8765 trực tiếp ra Internet. Khi bật chế độ HTTPS, chỉ kiểm tra sức khỏe nội bộ còn dùng được qua HTTP localhost.
+
+Chỉ chạy một tiến trình Uvicorn. Phiên đăng nhập và bộ đếm giới hạn đăng nhập nằm trong RAM. Proxy có thể khiến nhiều người cùng dùng một giới hạn. Phân quyền chỉ áp dụng cho ứng dụng. Không chia sẻ trực tiếp thư mục Vault, database, thư mục clone hay Docker socket với user bị giới hạn. Quản trị viên máy chủ có thể đọc bí mật trong file. Chỉ chia sẻ dự án với người tin cậy vì họ có thể chỉnh nội dung Markdown được Obsidian và agent đọc.
+
+## Kết nối trình soạn thảo
+
+URL local là `http://127.0.0.1:8765/mcp`. Khi đã đặt PUBLIC_ORIGIN, thay bằng URL HTTPS có đuôi `/mcp`. Mỗi client cần header `Authorization: Bearer <token>`. Cookie đăng nhập web không cấp quyền gọi MCP. Nếu nhận 401, kiểm tra token và môi trường tiến trình editor.
+
+**VS Code Chat** — Chạy `MCP: Open User Configuration`, gộp cả `inputs` và `servers.devmemory` từ [mcp.json](integrations/mcp.json). Dùng `MCP: List Servers` để khởi động lại, cung cấp giá trị token khi được hỏi. Dùng cấu hình User thay vì lưu bí mật trong repo.
+
+**Codex** — Cập nhật mục hiện có trong `~/.codex/config.toml` theo [codex.toml](integrations/codex.toml). Không thêm mục trùng. Đặt `bearer_token_env_var = "DEVMEMORY_TOKEN"`. Đóng hoàn toàn các cửa sổ VS Code, rồi chạy trong Bash tại dự án. Dán giá trị token được cấp, không thêm chữ Bearer.
+
+```bash
+read -rsp 'DevMemory token: ' DEVMEMORY_TOKEN
+echo
+export DEVMEMORY_TOKEN
+code .
+```
+
+Biến chỉ tồn tại trong shell này và các chương trình con. Với cấu hình lâu dài, dùng trình quản lý bí mật của máy để đặt biến lúc mở IDE. Nếu VS Code đang chạy, hãy thoát hẳn trước khi khởi động lại để tiến trình nhận biến mới. Ưu tiên token giới hạn theo dự án cho agent.
 
 Khởi động lại phiên agent. Gộp nội dung [AGENTS.md](integrations/AGENTS.md) vào hướng dẫn của từng repo đang làm. Giữ lại quy tắc sẵn có. Với client không đọc AGENTS.md, thêm các quy tắc đó vào mục chỉ dẫn của client. Agent quyết định gọi công cụ theo chỉ dẫn và quyền đã cấp. Hãy kiểm tra ghi chú đầu tiên trước khi dựa vào tính tự động.
 
@@ -83,9 +136,9 @@ Tên file trùng với key. Giữ các trường ở đầu tệp theo mẫu, c�
 
 - `vault/` là dữ liệu gốc. Sao lưu riêng Vault và `config/projects.yaml` ở nơi riêng tư. Các thư mục vault, models, data, cấu hình thật và .env bị loại khỏi Git. Không dùng git add -f với dữ liệu này. SQLite chứa bản sao nội dung và vector trên đĩa, không mã hóa.
 - Không có bảng prompt hoặc nhật ký hội thoại. Ứng dụng lọc một số mẫu bí mật phổ biến nhưng không thể tự phát hiện hết dữ liệu nhạy cảm trong nội dung tự do. Ghi chú trả về cho agent có thể được gửi đến nhà cung cấp AI của bạn.
-- Chỉ dùng trên máy cá nhân tin cậy. Cổng Docker bind vào 127.0.0.1, kiểm tra Host và Origin. Không có đăng nhập. Tiến trình local có thể gọi mọi dự án bằng ID. Không mở cổng ra mạng, không triển khai như dịch vụ dùng chung cho nhiều người.
+- Chỉ trang đăng nhập, CSS và thông báo sức khỏe tối thiểu được để mở. Kiểm tra quyền trên máy chủ cho từng thao tác với dự án.
 - Docker Compose cấu hình 1 GiB và 2 CPU, mức thực tế phụ thuộc hỗ trợ cgroup của máy. Worker ONNX khởi động khi cần và thoát sau 120 giây nhàn rỗi. Đổi EMBEDDING_IDLE_TIMEOUT trong .env rồi chạy `docker compose up -d`. Một worker xử lý tuần tự, tìm kiếm đầu tiên có thể chậm.
-- [Model ONNX](https://huggingface.co/Xenova/multilingual-e5-small) và tokenizer tải khoảng 130 MiB, xác minh SHA-256. E5 tạo vector 384 chiều. Tìm kiếm kết hợp thứ hạng BM25 và khoảng cách cosine trên từng dự án. Với kho lớn, kết quả ngữ nghĩa có thể chưa đầy đủ cho đến khi `pending` bằng 0. Các ghi chú được đồng bộ khi đọc hoặc tìm. Để dựng lại, gọi memory_reindex với rebuild=true **một lần**, sau đó lặp với rebuild=false khi còn pending và model sẵn sàng.
+- [Model ONNX](https://huggingface.co/Xenova/multilingual-e5-small) và tokenizer tải khoảng 130 MiB, xác minh SHA-256. E5 tạo vector 384 chiều. Tìm kiếm kết hợp thứ hạng BM25 và khoảng cách cosine trên từng dự án. Với kho lớn, kết quả ngữ nghĩa có thể chưa đầy đủ cho đến khi `pending` bằng 0. Các ghi chú được đồng bộ khi đọc hoặc tìm. Root có thể dựng lại chỉ mục bằng cách gọi memory_reindex với rebuild=true **một lần**, sau đó lặp với rebuild=false khi còn pending và model sẵn sàng.
 - Không chạy nhiều bản server cùng ghi vào một Vault. Sử dụng `docker compose stats --no-stream` hoặc `docker stats --no-stream` để xem tài nguyên. Dịch vụ tự khởi động lại theo `unless-stopped` khi Docker được bật.
 
 ## Vận hành và kiểm thử
@@ -93,7 +146,9 @@ Tên file trùng với key. Giữ các trường ở đầu tệp theo mẫu, c�
 ```bash
 docker compose ps
 docker compose logs --tail 50
-docker compose down
+docker compose stop  # Dừng và giữ container
+docker compose start # Bật lại
+docker compose down  # Gỡ container, giữ dữ liệu trên máy
 docker compose up -d --wait
 ```
 

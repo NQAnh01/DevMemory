@@ -75,9 +75,14 @@ def test_invalid(memory):
     assert len(memory.sync("a")) == 1
 
 
-def test_web(memory):
+def test_web(memory, auth_env):
     with TestClient(create_app(memory.root), base_url="http://127.0.0.1:8765") as c:
-        assert "DevMemory" in c.get("/").text
+        login = c.post(
+            "/login",
+            data={"username": "owner", "password": auth_env["ROOT_PASSWORD"]},
+            headers={"origin": "http://127.0.0.1:8765"},
+        )
+        assert login.status_code == 200 and "Kho kiến thức" in c.get("/").text
         assert c.get("/health", headers={"Host": "evil.example"}).status_code == 403
         assert (
             c.post(
@@ -108,10 +113,11 @@ def test_semantic_and_idle(memory):
     assert memory.encoder.state == "sleeping"
 
 
-def test_mcp(memory):
+def test_mcp(memory, auth_env):
     with TestClient(
         create_app(memory.root), base_url="http://127.0.0.1:8765"
     ) as client:
+        client.headers["Authorization"] = "Bearer " + auth_env["MCP_TOKEN"]
 
         def rpc(name, args):
             response = client.post(

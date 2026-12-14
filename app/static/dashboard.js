@@ -9,6 +9,10 @@ function node(tag,text) {
 }
 async function fetchData(path, options) {
   const r=await fetch(path,options)
+  if (r.status===401) { location.replace("/login"); throw new Error("Phiên đăng nhập đã hết hạn.") }
+  if (r.status===409) throw new Error("Mã đã tồn tại hoặc ghi chú vừa thay đổi. Đọc lại trước khi lưu.")
+  if (r.status===422) throw new Error("Kiểm tra định dạng, đường dẫn và nội dung có chứa dữ liệu bí mật.")
+  if (r.status===403) throw new Error("Bạn không được phép thực hiện thao tác này.")
   if (!r.ok) throw new Error("Không đọc được dữ liệu. Kiểm tra lại Vault và cấu hình dự án.")
   return r.json()
 }
@@ -33,7 +37,7 @@ async function search() {
     el("#info").textContent=status[data.mode]+" · "+data.items.length+" ghi chú (tối đa 50)"+
       (data.pending?" · Còn "+data.pending+" đoạn chờ lập chỉ mục":"")+
       (data.issues.length?" · Cần kiểm tra: "+data.issues.join(", "):"")
-    if (!data.items.length) notes.append(node("p","Chưa có kết quả. Thử đổi bộ lọc hoặc tạo ghi chú bằng memory_save trong Codex."))
+    if (!data.items.length) notes.append(node("p","Chưa có kết quả. Thử đổi bộ lọc hoặc thêm ghi chú mới."))
     for(const n of data.items){
       const row=node("button","")
       row.append(node("small",kinds[n.kind]+" / "+states[n.status]+" · "+n.updated.slice(0,10)),node("h3",n.title),node("div",n.excerpt))
@@ -43,16 +47,63 @@ async function search() {
           if(seq!==id)return
           el("dialog h2").textContent=info.title
           el("pre").textContent=[info.body,info.evidence&&"Xác minh\n"+info.evidence,...info.files,info.revision].filter(Boolean).join("\n\n")
-          el("dialog").showModal()
+          el("#edit").onclick=()=>openEditor(info)
+          el("#detail").showModal()
         }catch(e){el("#info").textContent=e.message}
       }
       notes.append(row)
     }
   }catch(e){if(seq===id)el("#info").textContent=e.message}
 }
-el("#close").onclick=()=>el("dialog").close()
-el("form").onsubmit=e=>{e.preventDefault();search()}
+if(el("#search")){
+el("#close").onclick=()=>el("#detail").close()
+el("#new").onclick=()=>openEditor()
+el("#cancel").onclick=()=>el("#editor").close()
+el("#search").onsubmit=e=>{e.preventDefault();search()}
 el("#project").onchange=()=>{el("#q").value=""; search()}
 el("#kind").onchange=search
 el("#semantic").onchange=search
 search()
+}
+window.addEventListener("pageshow",e=>{ if(e.persisted)location.reload() })
+
+function openEditor(note={}) {
+  const project = el("#project").value
+  const form = el("#write"), fields = form.elements, error = el("#save-error")
+  el("#detail").close()
+  el("#editor-title").textContent = (note.hash ? "Chỉnh sửa" : "Ghi chú mới") + " · " + project
+  error.hidden=true
+  fields.kind.value=note.kind || el("#kind").value || "flow"
+  fields.kind.disabled=fields.key.disabled=Boolean(note.hash)
+  for (const k of ["key","title","body","evidence","revision"]) fields[k].value=note[k]||""
+  fields.files.value=(note.files||[]).join("\n")
+  fields.status.onchange=()=>{
+    fields.evidence.required=["verified","fixed"].includes(fields.status.value)
+  }
+  fields.kind.onchange=()=>{
+    const options=fields.kind.value==="bug"?["open","fixed"]:["draft","verified"]
+    fields.status.replaceChildren(...options.map(v=>new Option(states[v],v)))
+    if(note.status) fields.status.value=note.status
+    fields.status.onchange()
+  }
+  fields.kind.onchange()
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const body={files:fields.files.value.split("\n").map(f=>f.trim()).filter(Boolean)}
+    for (const k of ["kind","key","title","body","status","evidence","revision"]) body[k]=fields[k].value
+    const submit=form.querySelector("button[type=submit]")
+    submit.disabled=true
+    try {
+      await fetchData("/notes",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({project,note:body,expected_hash:note.hash||""})})
+      el("#editor").close()
+      el("#q").value=""
+      el("#kind").value=""
+      await search()
+    } catch(e) {
+      error.textContent=e.message
+      error.hidden=false
+    } finally {submit.disabled=false}
+  }
+  el("#editor").showModal()
+}

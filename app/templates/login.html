@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập · DevMemory</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="signin">
+<main>
+<div class="brand"><strong><span>◈</span> DevMemory</strong></div>
+<section>
+<h1>Đăng nhập</h1>
+<p>Truy cập kho kiến thức dự án của bạn.</p>
+<form method="post" action="/login">
+<label>Tên đăng nhập<input name="username" required maxlength="80" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus></label>
+<label>Mật khẩu<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>
+{% if error %}<div class="error" role="alert">{{error}}</div>{% endif %}
+<button type="submit">Đăng nhập</button>
+</form>
+</section>
+</main>
+</body>
+</html>

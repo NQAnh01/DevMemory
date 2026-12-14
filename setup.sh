@@ -7,6 +7,26 @@ mkdir -p vault/Projects data config models
 if [[ ! -f .env ]]; then
     printf 'DM_UID=%s\nDM_GID=%s\nEMBEDDING_IDLE_TIMEOUT=120\n' "$(id -u)" "$(id -g)" > .env
 fi
+if [[ -L .env || ! -f .env ]]; then
+    echo 'Cần tệp .env thông thường.' >&2
+    exit 1
+fi
+chmod 600 .env
+python3 - <<'PYCONFIG'
+from pathlib import Path
+import re, secrets
+path = Path('.env')
+text = path.read_text()
+keys = set(re.findall(r"(?im)^\s*(?:export\s+)?(ROOT_USER|ROOT_PASSWORD|MCP_TOKEN)\s*=", text.upper()))
+with path.open('a') as out:
+    if not keys.intersection({'ROOT_USER','ROOT_PASSWORD'}):
+        print('\nROOT_USER=root',file=out)
+        print('ROOT_PASSWORD='+secrets.token_urlsafe(24), file=out)
+        print('Đã tạo tài khoản root. Mở .env để lấy mật khẩu.')
+    if 'MCP_TOKEN' not in keys:
+        print('\nMCP_TOKEN='+secrets.token_hex(32),file=out)
+        print('Đã tạo MCP_TOKEN trong .env. Cập nhật client MCP trước khi kết nối.')
+PYCONFIG
 if [[ ! -f config/projects.yaml ]]; then
     if [[ "$#" == 0 ]]; then
         cp config/projects.example.yaml config/projects.yaml
@@ -34,5 +54,5 @@ fi
 if [[ "${SKIP_MODEL:-0}" != 1 ]]; then
     python3 app/download.py
 fi
-docker compose up --build -d --wait --wait-timeout 120
+docker compose up --build --force-recreate -d --wait --wait-timeout 120
 echo "Dashboard http://127.0.0.1:8765/   MCP http://127.0.0.1:8765/mcp"

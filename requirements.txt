@@ -93,7 +93,9 @@ pydantic-settings==2.16.4
 pyjwt==2.15.1
     # via mcp
 python-dotenv==1.2.4
-    # via pydantic-settings
+    # via
+    #   -r requirements.in
+    #   pydantic-settings
 python-multipart==0.0.34
     # via mcp
 pyyaml==6.0.4

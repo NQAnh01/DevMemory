@@ -7,18 +7,33 @@
 <script defer src="/static/dashboard.js"></script>
 </head>
 <body>
-<header><div class="wrap"><strong><span>◈</span> DevMemory</strong><small id="engine">{{ encoder }}</small></div></header>
+<header><div class="wrap"><strong><span>◈</span> DevMemory</strong><small id="engine">{{ encoder }}</small><form method="post" action="/logout"><span>{{account.name}} · {{ "Root" if account.root else "User" }}</span><button type="submit">Đăng xuất</button></form></div></header>
 <main class="wrap">
-<div class="heading"><div><small>WORKSPACE &nbsp; / &nbsp; LOCAL</small><h1>Kho kiến thức</h1></div>
-<label>Dự án <select id="project">{% for id,p in projects.items() %}<option value="{{id}}">{{p.name}}</option>{% endfor %}</select></label></div>
+<div class="heading"><div><small>WORKSPACE</small><h1>Kho kiến thức</h1></div>
+{% if projects %}<label>Dự án <select id="project">{% for id,p in projects.items() %}<option value="{{id}}">{{p.name}}</option>{% endfor %}</select></label><button id="new">+ Ghi chú mới</button>{% endif %}</div>
+{% if projects %}
 <section id="stats"></section>
-<form><input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off">
+<form id="search"><input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off">
 <select id="kind" aria-label="Loại ghi chú"><option value="">Tất cả</option><option value="bug">Lỗi</option><option value="flow">Luồng</option><option value="architecture">Kiến trúc</option><option value="rule">Quy tắc</option></select>
 <button>Tìm kiếm</button></form>
 <label><input type="checkbox" id="semantic" checked> Tìm theo ngữ nghĩa khi có model E5</label>
 <p id="info" role="status"></p>
 <section id="notes"></section>
-<footer>Obsidian · vault/Projects/ &nbsp; / &nbsp; MCP · 127.0.0.1:8765/mcp</footer>
+{% else %}<p>Tài khoản chưa được cấp quyền xem dự án. Liên hệ quản trị viên để được cấp quyền.</p>{% endif %}
 </main>
-<dialog><button id="close">Đóng</button><h2></h2><pre></pre></dialog>
+<dialog id="detail"><button id="close">Đóng</button><h2></h2><pre></pre><button id="edit">Chỉnh sửa</button></dialog>
+<dialog id="editor">
+<h2 id="editor-title"></h2>
+<form id="write" autocomplete="off" method="post">
+<label>Loại<select name="kind"><option value="flow">Luồng</option><option value="bug">Lỗi</option><option value="rule">Quy tắc</option><option value="architecture">Kiến trúc</option></select></label>
+<label>Trạng thái<select name="status"></select></label>
+<label class="wide">Mã ghi chú (a-z, 0-9, _ hoặc -)<input required name="key" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="stock-out"></label>
+<label class="wide">Tiêu đề<input required name="title" maxlength="160"></label>
+<label class="wide">Nội dung Markdown<textarea required rows="6" name="body" maxlength="24000"></textarea></label>
+<label class="wide">Bằng chứng xác minh<textarea rows="2" name="evidence" maxlength="2000"></textarea></label>
+<label class="wide">Tệp liên quan (mỗi dòng một đường dẫn tương đối)<textarea rows="2" name="files"></textarea></label>
+<label class="wide">Commit Git<input name="revision" pattern="[0-9a-f]{7,40}"></label>
+<div class="wide error" role="alert" hidden id="save-error"></div>
+<button type="button" id="cancel">Hủy</button><button type="submit">Lưu ghi chú</button>
+</form></dialog>
 </body></html>

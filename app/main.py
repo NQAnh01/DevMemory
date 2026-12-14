@@ -90,7 +90,9 @@ def create_app(root=Path(".")):
         path = request.scope["path"]
         expected = auth.origin or "http://" + host
         # The container health check uses loopback even behind a TLS proxy.
-        if path == "/health" and host in LOCAL_HOSTS and not origin:
+        if path == "/health" and not origin and (
+            host in LOCAL_HOSTS or (auth.origin and host == "healthcheck.railway.app")
+        ):
             return await call_next(request)
         if (
             host not in auth.hosts

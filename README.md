@@ -2,6 +2,24 @@
 
 Bộ nhớ dự án trên máy cá nhân cho Codex, VS Code và Obsidian. Ghi lại **bug, luồng nghiệp vụ, kiến trúc và quy tắc** dưới dạng Markdown. Tìm theo ký hiệu trong code hoặc ý nghĩa tiếng Việt bằng SQLite FTS5, sqlite-vec và multilingual E5 Small INT8. Một container phục vụ nhiều cửa sổ, không cần Ollama, GPU hay API embedding.
 
+## Deploy trên Railway
+
+Dùng cho một máy chủ chạy liên tục. Web có trang đăng nhập, MCP yêu cầu Bearer token. Với tên miền Railway, bất kỳ ai biết URL đều có thể mở trang đăng nhập và kiểm tra `/health`. Muốn ẩn cả trang đăng nhập khỏi Internet, dùng mạng riêng hoặc VPN. Hãy kiểm tra giá gói, RAM, ổ đĩa và giới hạn thanh toán của tài khoản trước khi triển khai.
+
+1. Tạo service từ repo GitHub này, chọn nhánh `main`. Railway đọc [railway.toml](railway.toml) và Dockerfile. Chuẩn bị các thiết lập dưới đây trước khi deploy. Nếu lần đầu khởi động sớm hơn, ứng dụng sẽ từ chối chạy cho đến khi có cấu hình.
+2. Gắn **một Volume** tại `/storage` cho service, giữ **một replica**. Volume chứa Vault, SQLite, cấu hình dự án và model. Xóa volume có thể làm mất dữ liệu. Thiết lập sao lưu riêng trước khi dùng dữ liệu thật.
+3. Trong Variables, đặt `ROOT_USER`, `ROOT_PASSWORD` và token riêng cho từng client cần dùng MCP như phần phân quyền bên dưới. Tạo giá trị ngẫu nhiên bằng `openssl rand -hex 32`, chạy riêng cho từng bí mật. Không dán giá trị vào chat hay commit lên GitHub. Cloud không chạy setup.sh nên không sinh mật khẩu tự động.
+4. Chọn **Generate Domain**. Ứng dụng dùng PORT và RAILWAY_PUBLIC_DOMAIN của Railway. Nếu dùng tên miền riêng, đặt PUBLIC_ORIGIN thành địa chỉ HTTPS chính xác. Chỉ sử dụng một tên miền chính.
+5. Deploy, chờ `/health` trả về `{"status":"ok"}`. Mở `/login` để đăng nhập. Cập nhật URL server của Codex hoặc VS Code thành `https://<tên-miền>/mcp` và nhập token của đúng tài khoản. Gọi memory_get_project từ cả hai workspace để xác minh cấu hình.
+
+Bản cloud mới khởi tạo dự án `erp` trống. Dữ liệu Obsidian trên máy cá nhân không tự đồng bộ. Để ánh xạ workspace, đặt biến **DM_PROJECTS_JSON** theo mẫu dưới, dùng đường dẫn thực tế trên máy chạy VS Code. Chỉ các chuỗi đường dẫn được dùng để xác định dự án. Server không đọc nguồn trên máy bạn.
+
+```json
+{"erp":{"name":"ERP","roots":["/home/user/Projects/ERP/api","/home/user/Projects/ERP/client"]}}
+```
+
+Khi được đặt, biến này cập nhật danh sách dự án trong `/storage/config/projects.yaml` mỗi lần khởi động. Nếu bỏ biến, cấu hình đã lưu được giữ lại. Model tải một lần vào volume và được kiểm tra SHA-256. Với máy ít RAM, đặt `DM_DOWNLOAD_MODEL=0` từ lần khởi tạo đầu để chỉ dùng FTS5. Tùy chọn này không xóa model đã tải.
+
 ## Cài trên Ubuntu x86-64
 
 Cần Git, Python 3.10 trở lên, Docker Engine và Docker Compose v2 hỗ trợ `--wait`. Chạy với tài khoản thường đã có quyền dùng Docker. Thay các đường dẫn bên dưới bằng thư mục dự án có thật, có thể chỉ truyền một thư mục.

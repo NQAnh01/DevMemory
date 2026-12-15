@@ -7,10 +7,10 @@
 <script defer src="/static/dashboard.js"></script>
 </head>
 <body>
-<header><div class="wrap"><strong><span>◈</span> DevMemory</strong><small id="engine">{{ encoder }}</small><form method="post" action="/logout"><span>{{account.name}} · {{ "Root" if account.root else "User" }}</span><button type="submit">Đăng xuất</button></form></div></header>
+<header><div class="wrap"><strong><span>◈</span> DevMemory</strong><small id="engine">{{ encoder }}</small><a class="nav" href="/settings">Thành viên &amp; MCP</a><form method="post" action="/logout"><span>{{account.name}} · {{ "Root" if account.root else "User" }}</span><button type="submit">Đăng xuất</button></form></div></header>
 <main class="wrap">
 <div class="heading"><div><small>WORKSPACE</small><h1>Kho kiến thức</h1></div>
-{% if projects %}<label>Dự án <select id="project">{% for id,p in projects.items() %}<option value="{{id}}">{{p.name}}</option>{% endfor %}</select></label><button id="new">+ Ghi chú mới</button>{% endif %}</div>
+{% if projects %}<label>Dự án <select id="project">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select></label><button id="new">+ Ghi chú mới</button>{% endif %}</div>
 {% if projects %}
 <section id="stats"></section>
 <form id="search"><input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off">
@@ -27,6 +27,7 @@
 <form id="write" autocomplete="off" method="post">
 <label>Loại<select name="kind"><option value="flow">Luồng</option><option value="bug">Lỗi</option><option value="rule">Quy tắc</option><option value="architecture">Kiến trúc</option></select></label>
 <label>Trạng thái<select name="status"></select></label>
+<label class="wide">Module<input name="module" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="api, client, shared"></label>
 <label class="wide">Mã ghi chú (a-z, 0-9, _ hoặc -)<input required name="key" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="stock-out"></label>
 <label class="wide">Tiêu đề<input required name="title" maxlength="160"></label>
 <label class="wide">Nội dung Markdown<textarea required rows="6" name="body" maxlength="24000"></textarea></label>

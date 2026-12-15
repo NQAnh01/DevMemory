@@ -3,14 +3,44 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import uvicorn
 
 from .auth import Auth, read_settings
 from .store import projects
+
+
+def snapshot(root):
+    """One pre-upgrade copy of the authoritative files, not the disposable index."""
+    target = root / "backups" / "before-team-v1.tar.gz"
+    if target.exists() or (root / "data/team.db").exists():
+        return
+    dirs = [root / p for p in ("config", "vault") if (root / p).is_dir()]
+    if not dirs:
+        return
+    size = sum(
+        f.stat().st_size + 2048 for d in dirs for f in d.rglob("*") if f.is_file()
+    )
+    if shutil.disk_usage(root).free < size + 5_000_000:
+        raise ValueError("Không đủ dung lượng cho bản sao trước nâng cấp.")
+    target.parent.mkdir(exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    with tarfile.open(tmp, "w:gz") as archive:
+        for d in dirs:
+            archive.add(
+                d,
+                arcname=d.name,
+                filter=lambda t: t if t.isfile() or t.isdir() else None,
+            )
+    with tarfile.open(tmp, "r:gz") as archive:
+        archive.getmembers()
+    tmp.replace(target)
+    print("DevMemory pre-upgrade snapshot ready", flush=True)
 
 
 def prepare(env):
@@ -30,6 +60,7 @@ def prepare(env):
             )
         env["PUBLIC_ORIGIN"] = "https://" + domain
 
+    snapshot(root)
     config = root / "config"
     config.mkdir(exist_ok=True)
     dest = config / "projects.yaml"

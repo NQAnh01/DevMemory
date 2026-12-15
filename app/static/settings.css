@@ -1,0 +1,25 @@
+main{padding-bottom:60px}
+nav,.line{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+nav{margin-bottom:20px}
+nav a,.soft{display:inline-block;text-decoration:none;color:#154cb5;font-weight:600;background:#e5edff;border-radius:9px;padding:9px 14px}
+nav a:hover{background:#d3e1ff}
+section{background:white;border:1px solid #dae3ef;border-radius:16px;margin:18px 0;padding:clamp(16px,3vw,30px);scroll-margin-top:20px}
+h2{margin:0 0 12px;font-size:23px;letter-spacing:-.5px}
+h3{font-size:16px}
+p{color:#465c76}
+.line{border-top:1px solid #e1e8f2;padding:12px 0;justify-content:space-between;overflow-wrap:anywhere}
+.line>div{max-width:100%}
+main form{flex-wrap:wrap;align-items:end;gap:12px;margin:12px 0 24px}
+main label{flex:1;min-width:min(160px,100%);font-weight:600}
+main input,main select{width:100%;min-width:0;display:block;background:#fff;border:1px solid #bccce0;border-radius:9px;padding:11px;margin-top:6px;font:15px system-ui;color:#152944;height:46px}
+main button{padding:10px 16px;border-radius:9px}
+.line form{margin:0}
+.line button,.badge{padding:7px 12px;font-size:14px}
+.danger{background:#fff1f2;color:#96253f}
+.badge,.success{background:#dff7ef;color:#11604f;border-radius:9px}
+#message{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:3;box-shadow:0 4px 16px #162f551c;padding:16px;max-width:94%}
+details{margin-top:18px;padding-top:16px;border-top:1px solid #e1e8f2}
+summary{cursor:pointer;font-weight:650}
+pre,code{background:#f0f4fa;color:#19385f;padding:3px 6px;border-radius:6px;overflow-wrap:anywhere}
+pre{padding:16px;font:14px/1.65 ui-monospace,monospace}
+@media(max-width:540px){main label{flex-basis:100%}nav{gap:6px}nav a{font-size:14px}header form{width:100%;justify-content:space-between}}

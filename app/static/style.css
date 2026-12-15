@@ -1,4 +1,7 @@
 *{box-sizing:border-box}
+.nav{color:#beeeff;text-decoration:none;font-weight:600}
+.nav:hover{text-decoration:underline}
+[hidden]{display:none!important}
 body{margin:0;background:#f4f6fa;color:#192843;font:15px/1.55 system-ui,sans-serif}
 header{background:#112341;color:white;padding:16px 0}
 .wrap{width:min(1040px,92%);margin:auto}

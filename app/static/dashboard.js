@@ -19,6 +19,9 @@ async function fetchData(path, options) {
 let seq=0
 async function search() {
   const id=++seq, project=el("#project").value, notes=el("#notes")
+  const manage=el("#project").selectedOptions[0].dataset.manage==="1"
+  const canWrite=el("#project").selectedOptions[0].dataset.write==="1"
+  el("#new").hidden=el("#edit").hidden=!canWrite
   notes.replaceChildren()
   el("#stats").replaceChildren()
   el("#info").textContent="Đang đọc bộ nhớ…"
@@ -40,13 +43,14 @@ async function search() {
     if (!data.items.length) notes.append(node("p","Chưa có kết quả. Thử đổi bộ lọc hoặc thêm ghi chú mới."))
     for(const n of data.items){
       const row=node("button","")
-      row.append(node("small",kinds[n.kind]+" / "+states[n.status]+" · "+n.updated.slice(0,10)),node("h3",n.title),node("div",n.excerpt))
+      row.append(node("small",(n.module||"shared")+" · "+kinds[n.kind]+" / "+states[n.status]+" · "+n.updated.slice(0,10)),node("h3",n.title),node("div",n.excerpt))
       row.onclick=async()=>{
         try{
           const info=await fetchData("/notes/"+project+"/"+n.kind+"/"+n.key)
           if(seq!==id)return
           el("dialog h2").textContent=info.title
           el("pre").textContent=[info.body,info.evidence&&"Xác minh\n"+info.evidence,...info.files,info.revision].filter(Boolean).join("\n\n")
+          el("#edit").hidden=!canWrite||(!manage&&info.status==="verified")
           el("#edit").onclick=()=>openEditor(info)
           el("#detail").showModal()
         }catch(e){el("#info").textContent=e.message}
@@ -73,6 +77,7 @@ function openEditor(note={}) {
   el("#detail").close()
   el("#editor-title").textContent = (note.hash ? "Chỉnh sửa" : "Ghi chú mới") + " · " + project
   error.hidden=true
+  fields.module.value=note.module||"shared"
   fields.kind.value=note.kind || el("#kind").value || "flow"
   fields.kind.disabled=fields.key.disabled=Boolean(note.hash)
   for (const k of ["key","title","body","evidence","revision"]) fields[k].value=note[k]||""
@@ -81,7 +86,7 @@ function openEditor(note={}) {
     fields.evidence.required=["verified","fixed"].includes(fields.status.value)
   }
   fields.kind.onchange=()=>{
-    const options=fields.kind.value==="bug"?["open","fixed"]:["draft","verified"]
+    const options=fields.kind.value==="bug"?["open","fixed"]:(el("#project").selectedOptions[0].dataset.manage==="1"?["draft","verified"]:["draft"])
     fields.status.replaceChildren(...options.map(v=>new Option(states[v],v)))
     if(note.status) fields.status.value=note.status
     fields.status.onchange()
@@ -90,7 +95,7 @@ function openEditor(note={}) {
   form.onsubmit=async event=>{
     event.preventDefault()
     const body={files:fields.files.value.split("\n").map(f=>f.trim()).filter(Boolean)}
-    for (const k of ["kind","key","title","body","status","evidence","revision"]) body[k]=fields[k].value
+    for (const k of ["module","kind","key","title","body","status","evidence","revision"]) body[k]=fields[k].value
     const submit=form.querySelector("button[type=submit]")
     submit.disabled=true
     try {

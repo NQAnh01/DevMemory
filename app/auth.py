@@ -50,6 +50,26 @@ class Account:
     root: bool
     projects: frozenset[str]
 
+    writable: frozenset[str] | None = None
+    admins: frozenset[str] = frozenset()
+
+    def writes(self, project):
+        return self.allows(project) and (
+            self.writable is None or project in self.writable
+        )
+
+    def manages(self, project):
+        return self.root or project in self.admins
+
+    def role(self, project):
+        return (
+            "admin"
+            if self.manages(project)
+            else "developer"
+            if self.writes(project)
+            else "viewer"
+        )
+
     def allows(self, project):
         return self.root or project in self.projects
 
@@ -65,7 +85,9 @@ class Auth:
             {self.origin.removeprefix("https://")} if self.origin else LOCAL_HOSTS
         )
         self.cookie = "__Host-devmemory" if self.origin else "devmemory"
+        self.generations = {}
         self.sessions = {}
+        self.team = None
         self.accounts = {}
         self.passwords = {}
         self.tokens = {}
@@ -116,10 +138,19 @@ class Auth:
     def bearer(self, header):
         scheme, _, token = header.partition(" ")
         if scheme.lower() == "bearer" and token:
-            return self.tokens.get(self.digest(token))
+            acc = self.tokens.get(self.digest(token))
+            if not self.team:
+                return acc
+            return (
+                self.team.account(acc.name.casefold())
+                if acc
+                else self.team.bearer(token)
+            )
         return None
 
-    def login(self, name, password, client):
+    async def login(self, name, password, client):
+        from starlette.concurrency import run_in_threadpool
+
         now = time.monotonic()
         # Bounded, rolling per-client and global failed-login limits.
         self.attempts = {
@@ -134,28 +165,42 @@ class Auth:
                 raise TooManyAttempts()
             queues.append(queue)
         key = name.casefold()
-        expected = self.passwords.get(key, bytes(32))
-        if (
-            not hmac.compare_digest(self.digest(password), expected)
-            or key not in self.accounts
-        ):
-            for q in queues:
-                q.append(now)
+        for q in queues:
+            q.append(now)
+        generation = self.generations.get(key, 0)
+        account = None
+        if key in self.accounts:
+            if hmac.compare_digest(self.digest(password), self.passwords[key]):
+                account = self.accounts[key]
+        elif self.team:
+            account = await run_in_threadpool(self.team.authenticate, key, password)
+        if not account or generation != self.generations.get(key, 0):
             return None
+        for q in queues:
+            if now in q:
+                q.remove(now)
         self.sessions = {k: v for k, v in self.sessions.items() if v[1] > now}
         if len(self.sessions) >= 1024:
             del self.sessions[next(iter(self.sessions))]
         sid = secrets.token_urlsafe(32)
-        self.sessions[self.digest(sid)] = (self.accounts[key], now + SESSION_SECONDS)
+        self.sessions[self.digest(sid)] = (account, now + SESSION_SECONDS)
         return sid
 
     def lookup(self, sid):
         key = self.digest(sid)
         entry = self.sessions.get(key)
         if entry and entry[1] > time.monotonic():
-            return entry[0]
+            return (
+                self.team.account(entry[0].name.casefold()) if self.team else entry[0]
+            )
         self.sessions.pop(key, None)
         return None
+
+    def signout(self, user):
+        self.generations[user] = self.generations.get(user, 0) + 1
+        for key, entry in list(self.sessions.items()):
+            if entry[0].name.casefold() == user:
+                self.sessions.pop(key, None)
 
     def revoke(self, sid):
         self.sessions.pop(self.digest(sid), None)

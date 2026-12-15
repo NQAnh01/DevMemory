@@ -1,6 +1,38 @@
 # DevMemory
 
-Bộ nhớ dự án trên máy cá nhân cho Codex, VS Code và Obsidian. Ghi lại **bug, luồng nghiệp vụ, kiến trúc và quy tắc** dưới dạng Markdown. Tìm theo ký hiệu trong code hoặc ý nghĩa tiếng Việt bằng SQLite FTS5, sqlite-vec và multilingual E5 Small INT8. Một container phục vụ nhiều cửa sổ, không cần Ollama, GPU hay API embedding.
+Bộ nhớ dự án dùng riêng hoặc dùng chung trong nhóm cho Codex, VS Code và Obsidian. Ghi lại **bug, luồng nghiệp vụ, kiến trúc và quy tắc** dưới dạng Markdown. Tìm theo ký hiệu trong code hoặc ý nghĩa tiếng Việt bằng SQLite FTS5, sqlite-vec và multilingual E5 Small INT8. Một container phục vụ nhiều cửa sổ, không cần Ollama, GPU hay API embedding.
+
+## Dùng chung cho nhóm
+
+1. Root đăng nhập, mở **Thành viên & MCP**. Trong **Dự án**, dùng dự án hiện có hoặc tạo mã mới một lần. Các repo backend và frontend có thể dùng cùng mã.
+2. Vào **Thành viên → Tạo tài khoản**. Tạo riêng mỗi người một tài khoản, chọn dự án và quyền. Gửi mật khẩu riêng qua kênh an toàn. Người nhận đổi mật khẩu trước khi tạo token. Để thêm dự án cho cùng một người, dùng **Phân quyền tài khoản web**.
+3. Trong **Repository**, chọn dự án, nhập `api,client`, tải ZIP và giải nén vào thư mục cha. Mỗi thư mục chứa một file ẩn `.devmemory.json`. Nếu repo dùng tên khác, đặt file tương ứng vào gốc repo. Commit file này cùng hướng dẫn từ [AGENTS.md](integrations/AGENTS.md), giữ nguyên chỉ dẫn khác. Mỗi repo chỉ cần làm một lần.
+4. Mỗi người đăng nhập **Thành viên & MCP → Token cá nhân**. Chọn dự án, tên thiết bị, quyền, thời hạn và lưu token ngay. Cấu hình IDE theo mẫu trên trang hoặc hướng dẫn bên dưới. Không chia sẻ token root. Mở phiên mới, yêu cầu agent đọc file và gọi `memory_get_project` cho từng repo trước khi ghi.
+
+Ví dụ tham số của `memory_get_project` với một repo có file nhận diện.
+
+```json
+{"marker":{"version":1,"project":"erp","module":"api"}}
+```
+
+Agent đọc file ở máy developer. Máy chủ chỉ nhận thông tin được truyền qua MCP. Root cũng có thể liên kết Git remote tại **Repository**, dùng dạng `github.com/org/repo`. Git qua SSH và HTTPS có thể khớp cùng repo. Nếu marker, remote đã đăng ký và đường dẫn đã biết mâu thuẫn, hệ thống từ chối nhận diện. Các thông tin này không cấp quyền. Server kiểm tra quyền theo tài khoản và dự án.
+
+Dùng `note.module` cho ghi chú mới. Ghi chú cũ mặc định là `shared`. Mỗi dự án dùng chung không gian khóa theo loại ghi chú, nên thêm tiền tố module cho key mới và đường dẫn file. Ví dụ `api-create-order`, `api/app/Order.php`. Module là nhãn phân loại, mọi thành viên có quyền đọc dự án đều xem được tất cả module.
+
+| Vai trò | Phạm vi |
+|---|---|
+| Root | Tạo dự án, liên kết Git, quản lý tài khoản và mọi quyền |
+| Project Admin | Đọc, ghi, duyệt verified và phân quyền Developer hoặc Viewer cho tài khoản web đã có trong phạm vi dự án |
+| Developer | Đọc, ghi draft và xử lý bug |
+| Viewer | Chỉ đọc |
+
+Token cá nhân cấp cho đúng một dự án, tối đa 365 ngày. Token chỉ đọc không thể ghi dù chủ tài khoản là root. Chỉ token root trong ENV có quyền chạy `memory_reindex`. Khi gỡ thành viên hoặc khóa tài khoản, các token cá nhân liên quan bị thu hồi. Đổi hoặc đặt lại mật khẩu web sẽ thu hồi hết token cá nhân của tài khoản đó. Tài khoản và token khai báo trong ENV được quản lý qua cấu hình máy chủ.
+
+### Giữ dữ liệu khi đổi tên dự án
+
+Có thể đặt biến môi trường trên Railway như `DM_PROJECT_LABELS={"erp":{"name":"Tên mới","id":"new-id"}}`. ID cũ và ID mới cùng trỏ vào Vault cũ, `memory_get_project` trả về ID mới. Không tạo thêm dự án trùng ID. Dùng `id` và `name` trực tiếp trong mục YAML nếu chạy Docker Compose.
+
+Khi nâng cấp Railway từ bản cũ, ứng dụng tạo một bản sao `config/` và `vault/` trong `/storage/backups/before-team-v1.tar.gz` nếu có dữ liệu. Bản sao này nằm cùng volume. Sao lưu định kỳ riêng cả dữ liệu và cấu hình trước khi thay đổi hạ tầng. Khi cần quay lại bản cũ, giữ nguyên volume và các biến ENV. Bản cũ không hỗ trợ tài khoản web, token cá nhân hoặc ghi chú có trường module. Khôi phục bản sao vào thư mục trống để đối chiếu trước, tránh ghi đè thay đổi mới.
 
 ## Deploy trên Railway
 
@@ -12,7 +44,7 @@ Dùng cho một máy chủ chạy liên tục. Web có trang đăng nhập, MCP 
 4. Chọn **Generate Domain**. Ứng dụng dùng PORT và RAILWAY_PUBLIC_DOMAIN của Railway. Nếu dùng tên miền riêng, đặt PUBLIC_ORIGIN thành địa chỉ HTTPS chính xác. Chỉ sử dụng một tên miền chính.
 5. Deploy, chờ `/health` trả về `{"status":"ok"}`. Mở `/login` để đăng nhập. Cập nhật URL server của Codex hoặc VS Code thành `https://<tên-miền>/mcp` và nhập token của đúng tài khoản. Gọi memory_get_project từ cả hai workspace để xác minh cấu hình.
 
-Bản cloud mới khởi tạo dự án `erp` trống. Dữ liệu Obsidian trên máy cá nhân không tự đồng bộ. Để ánh xạ workspace, đặt biến **DM_PROJECTS_JSON** theo mẫu dưới, dùng đường dẫn thực tế trên máy chạy VS Code. Chỉ các chuỗi đường dẫn được dùng để xác định dự án. Server không đọc nguồn trên máy bạn.
+Bản cloud mới khởi tạo dự án `erp` trống. Dữ liệu Obsidian trên máy cá nhân không tự đồng bộ. Để hỗ trợ đường dẫn workspace cũ, đặt biến **DM_PROJECTS_JSON** theo mẫu dưới, dùng đường dẫn thực tế trên máy chạy VS Code. Chỉ các chuỗi đường dẫn được dùng để xác định dự án. Server không đọc nguồn trên máy bạn.
 
 ```json
 {"erp":{"name":"ERP","roots":["/home/user/Projects/ERP/api","/home/user/Projects/ERP/client"]}}
@@ -57,7 +89,7 @@ Nếu chưa có thông tin root, setup tạo `ROOT_USER=root` cùng mật khẩu
 | USER1, USER2, … | Đọc, tạo và cập nhật trong các project ID liệt kê ở PROJECTS1, PROJECTS2, … |
 | User thiếu PROJECTS tương ứng | Đăng nhập được nhưng không truy cập dữ liệu |
 
-Thêm từng nhóm sau vào `.env`. Thay nội dung trong dấu nháy bằng mật khẩu riêng, tối thiểu 12 ký tự. Các mã dự án phải trùng với khóa trong `config/projects.yaml`. Tên biến có thể viết thường như `user1`, `password1`, `projects1`. Có thể bỏ qua số hoặc xóa một nhóm mà không cần đánh số lại.
+Thêm từng nhóm sau vào `.env`. Thay nội dung trong dấu nháy bằng mật khẩu riêng, tối thiểu 12 ký tự. Dùng mã dự án đã đăng ký. Cấp quyền qua giao diện cho các tài khoản Web. Tên biến có thể viết thường như `user1`, `password1`, `projects1`. Có thể bỏ qua số hoặc xóa một nhóm mà không cần đánh số lại.
 
 ```dotenv
 USER1=lan
@@ -88,7 +120,7 @@ Chỉ chạy một tiến trình Uvicorn. Phiên đăng nhập và bộ đếm g
 
 ## Kết nối trình soạn thảo
 
-URL local là `http://127.0.0.1:8765/mcp`. Khi đã đặt PUBLIC_ORIGIN, thay bằng URL HTTPS có đuôi `/mcp`. Mỗi client cần header `Authorization: Bearer <token>`. Cookie đăng nhập web không cấp quyền gọi MCP. Nếu nhận 401, kiểm tra token và môi trường tiến trình editor.
+URL local là `http://127.0.0.1:8765/mcp`. Khi đã đặt PUBLIC_ORIGIN, thay bằng URL HTTPS có đuôi `/mcp`. Lấy token tại **Thành viên & MCP → Tạo token**. Mỗi client cần header `Authorization: Bearer <token>`. Cookie đăng nhập web không cấp quyền gọi MCP. Nếu nhận 401, kiểm tra token và môi trường tiến trình editor.
 
 **VS Code Chat** — Chạy `MCP: Open User Configuration`, gộp cả `inputs` và `servers.devmemory` từ [mcp.json](integrations/mcp.json). Dùng `MCP: List Servers` để khởi động lại, cung cấp giá trị token khi được hỏi. Dùng cấu hình User thay vì lưu bí mật trong repo.
 
@@ -111,11 +143,11 @@ Thử yêu cầu trong dự án đã đăng ký
 
 ## Nhiều repo, một dự án
 
-Mở `config/projects.yaml`, thêm dự án như trong [file mẫu](config/projects.example.yaml). Dùng ID chữ thường ASCII, số, gạch dưới hoặc gạch ngang, tối đa 64 ký tự. Đặt ID trong dấu nháy nếu trùng từ khóa YAML như `on`. Dùng đường dẫn tuyệt đối phía máy chạy client. Cấu hình được đọc lại theo yêu cầu. Khi hai thư mục lồng nhau, thư mục khớp sâu nhất được chọn. Hai repo của ERP có thể cùng ghi vào `vault/Projects/erp/`. Nếu muốn chia sẻ kiến thức, tạo thêm dự án `shared` và chỉ lưu bản đã loại bỏ thông tin riêng.
+Mở `config/projects.yaml`, thêm dự án như trong [file mẫu](config/projects.example.yaml). Dùng ID chữ thường ASCII, số, gạch dưới hoặc gạch ngang, tối đa 64 ký tự. Đặt ID trong dấu nháy nếu trùng từ khóa YAML như `on`. Có thể bỏ trống roots khi dùng file nhận diện hoặc Git remote. Khởi động lại sau khi sửa YAML hoặc biến môi trường. Cấu hình thêm trên web có hiệu lực ngay. Khi hai thư mục lồng nhau, thư mục khớp sâu nhất được chọn. Hai repo của ERP có thể cùng ghi vào `vault/Projects/erp/`. Nếu muốn chia sẻ kiến thức, tạo thêm dự án `shared` và chỉ lưu bản đã loại bỏ thông tin riêng.
 
 | Công cụ | Chức năng |
 |---|---|
-| memory_get_project | Khớp thư mục workspace với project ID |
+| memory_get_project | Nhận diện dự án và module bằng marker, Git remote hoặc workspace cũ |
 | memory_search | Tìm kiếm kết hợp, hoặc dùng semantic=false để chỉ tra từ khóa |
 | memory_get | Lấy toàn văn và hash hiện tại |
 | memory_save | Tạo mới hoặc cập nhật một bug, flow, architecture, rule |
@@ -148,10 +180,11 @@ Hai worker có thể nhận cùng một phiếu. Cần tái hiện khi xử lý 
 | Rules | rule | draft, verified |
 | Architecture | architecture | draft, verified |
 
-Tên file trùng với key. Giữ các trường ở đầu tệp theo mẫu, có thể thêm `evidence`, `revision` (chuỗi hash Git) và `updated`. Dùng `evidence` cho trạng thái fixed hoặc verified. Trong nội dung có thể dùng liên kết Obsidian như `[[Projects/erp/Flows/stock-out]]`. Ghi chú không hợp lệ được báo trong Dashboard và bỏ qua khi tìm. Sửa thủ công thì giữ nguyên key và kind. Dùng key ổn định để tránh trùng. Cập nhật qua MCP cần `expected_hash` từ memory_get. Nếu hash đổi, đọc lại trước khi ghi.
+Tên file trùng với key. Giữ các trường ở đầu tệp theo mẫu, có thể thêm `evidence`, `revision` (chuỗi hash Git) và `updated`. Dùng `evidence` cho trạng thái fixed hoặc verified. Chỉ quản trị viên dự án và root được xác nhận hoặc sửa ghi chú verified. Trong nội dung có thể dùng liên kết Obsidian như `[[Projects/erp/Flows/stock-out]]`. Ghi chú không hợp lệ được báo trong Dashboard và bỏ qua khi tìm. Sửa thủ công thì giữ nguyên key và kind. Dùng key ổn định để tránh trùng. Cập nhật qua MCP cần `expected_hash` từ memory_get. Nếu hash đổi, đọc lại trước khi ghi.
 
 ## Dữ liệu và tài nguyên
 
+- `data/team.db` lưu tài khoản web, quyền, hash token, danh sách dự án web và Git remote. Giữ lại file này khi xây lại chỉ mục. Sao lưu bằng SQLite backup hoặc dừng dịch vụ trước khi chép cả thư mục data.
 - `vault/` là dữ liệu gốc. Sao lưu riêng Vault và `config/projects.yaml` ở nơi riêng tư. Các thư mục vault, models, data, cấu hình thật và .env bị loại khỏi Git. Không dùng git add -f với dữ liệu này. SQLite chứa bản sao nội dung và vector trên đĩa, không mã hóa.
 - Không có bảng prompt hoặc nhật ký hội thoại. Ứng dụng lọc một số mẫu bí mật phổ biến nhưng không thể tự phát hiện hết dữ liệu nhạy cảm trong nội dung tự do. Ghi chú trả về cho agent có thể được gửi đến nhà cung cấp AI của bạn.
 - Chỉ trang đăng nhập, CSS và thông báo sức khỏe tối thiểu được để mở. Kiểm tra quyền trên máy chủ cho từng thao tác với dự án.

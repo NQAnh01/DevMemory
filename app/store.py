@@ -20,7 +20,7 @@ from .embedding import Encoder
 Kind = Literal["bug", "flow", "architecture", "rule"]
 SLUG = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 SECRET = re.compile(
-    r"(?i)-----BEGIN [^\n]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}|\b(?:password|api_key|access_token|secret)\s*[:=]\s*\S+|\bbearer\s+[\w.-]{12,}|\w+://[^\s/]+:[^\s/]+@"
+    r"(?i)\bdm_[\w-]{40,}|-----BEGIN [^\n]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}|\b(?:password|api_key|access_token|secret)\s*[:=]\s*\S+|\bbearer\s+[\w.-]{12,}|\w+://[^\s/]+:[^\s/]+@"
 )
 FOLDERS = {
     "bug": "Bugs",
@@ -46,6 +46,7 @@ def clean(text):
 
 class Note(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    module: str = Field(default="shared", pattern=SLUG)
     kind: Kind
     key: str = Field(pattern=SLUG)
     title: str = Field(min_length=1, max_length=160)
@@ -114,6 +115,7 @@ def projects(root):
 class Store:
     def __init__(self, root=Path(".")):
         self.root = root.resolve()
+        self.team = None
         self.vault = self.root / "vault"
         self.encoder = Encoder(self.root / "models")
         self.lock = RLock()
@@ -160,7 +162,7 @@ class Store:
         return matched.pop()
 
     def folder(self, project, kind):
-        if project not in projects(self.root):
+        if project not in (self.team.catalog if self.team else projects(self.root)):
             raise ValueError("Dự án chưa đăng ký.")
         folder = self.vault / "Projects" / slug(project) / FOLDERS[kind]
         if folder.resolve() != folder:
@@ -173,7 +175,7 @@ class Store:
         raw = file.read_bytes()
         return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
 
-    def save(self, project, note, expected_hash=""):
+    def save(self, project, note, expected_hash="", *, can_verify=True):
         with self.lock:
             folder = self.folder(project, note.kind)
             folder.mkdir(parents=True, exist_ok=True)
@@ -185,6 +187,14 @@ class Store:
                 raise ValueError(
                     "Ghi chú đã thay đổi hoặc tồn tại. Đọc lại trước khi cập nhật."
                 )
+            if not can_verify and (
+                note.status == "verified"
+                or (
+                    old
+                    and self.get(project, note.kind, note.key)["status"] == "verified"
+                )
+            ):
+                raise PermissionError("Chỉ quản trị viên được sửa ghi chú đã xác minh.")
             raw = note.render()
             with tempfile.NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=folder, delete=False
@@ -268,7 +278,7 @@ class Store:
                         ),
                     ).lastrowid
                     content = " ".join(
-                        [note.key, note.body, note.evidence, *note.files]
+                        [note.key, note.module, note.body, note.evidence, *note.files]
                     )
                     self.db.execute(
                         "INSERT INTO terms(rowid,title,content) VALUES(?,?,?)",
@@ -300,7 +310,11 @@ class Store:
             ).fetchone()
             if not r:
                 raise ValueError("Không tìm thấy ghi chú hợp lệ.")
-            return dict(json.loads(r["payload"]), hash=r["hash"], updated=r["updated"])
+            return dict(
+                {"module": "shared", **json.loads(r["payload"])},
+                hash=r["hash"],
+                updated=r["updated"],
+            )
 
     def index(self, project, budget=16):
         with self.lock:
@@ -391,7 +405,9 @@ class Store:
                 ).fetchone()
                 if r:
                     item = dict(r)
-                    item["excerpt"] = json.loads(item.pop("payload"))["body"][:210]
+                    payload = json.loads(item.pop("payload"))
+                    item["module"] = payload.get("module", "shared")
+                    item["excerpt"] = payload["body"][:210]
                     items.append(item)
             return {
                 "items": items,

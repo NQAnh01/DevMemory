@@ -1,28 +1,26 @@
-<!doctype html>
-<html lang="vi">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DevMemory · Kho kiến thức</title>
-<link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/dashboard.js"></script>
-</head>
-<body>
-<header><div class="wrap"><strong><span>◈</span> DevMemory</strong><small id="engine">{{ encoder }}</small><a class="nav" href="/settings">Thành viên &amp; MCP</a><form method="post" action="/logout"><span>{{account.name}} · {{ "Root" if account.root else "User" }}</span><button type="submit">Đăng xuất</button></form></div></header>
-<main class="wrap">
-<div class="heading"><div><small>WORKSPACE</small><h1>Kho kiến thức</h1></div>
-{% if projects %}<label>Dự án <select id="project">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select></label><button id="new">+ Ghi chú mới</button>{% endif %}</div>
+{% extends "base.html" %}
+{% block title %}Kho kiến thức · DevMemory{% endblock %}
+{% block head %}<script defer src="/static/dashboard.js"></script>{% endblock %}
+{% block status %}<small id="engine">{{encoder}}</small>{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>Kho kiến thức</h1><p>Tra cứu luồng nghiệp vụ, lỗi và quy tắc của dự án.</p></div>
+{% if projects %}<div class="actions"><select id="project" aria-label="Dự án">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><button id="new" hidden>{{icon('plus')}}Ghi chú mới</button></div>{% endif %}</div>
 {% if projects %}
-<section id="stats"></section>
-<form id="search"><input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off">
-<select id="kind" aria-label="Loại ghi chú"><option value="">Tất cả</option><option value="bug">Lỗi</option><option value="flow">Luồng</option><option value="architecture">Kiến trúc</option><option value="rule">Quy tắc</option></select>
+<div id="stats">
+{% for field,title in [('flow','Luồng'),('bug','Lỗi'),('architecture','Kiến trúc'),('rule','Quy tắc')] %}
+<button class="panel stat" id="stat-{{field}}" data-kind="{{field}}" aria-pressed="false"><span class="tile {{field}}">{{icon(field,20)}}</span><span>{{title}}<b>–</b></span>{% if field=='bug' %}<small></small>{% endif %}</button>
+{% endfor %}
+</div>
+<form id="search"><label class="search">{{icon('search')}}<input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off"></label>
+<select id="kind" aria-label="Loại ghi chú"><option value="">Tất cả loại</option><option value="bug">Lỗi</option><option value="flow">Luồng</option><option value="architecture">Kiến trúc</option><option value="rule">Quy tắc</option></select>
 <button>Tìm kiếm</button></form>
-<label><input type="checkbox" id="semantic" checked> Tìm theo ngữ nghĩa khi có model E5</label>
-<p id="info" role="status"></p>
-<section id="notes"></section>
-{% else %}<p>Tài khoản chưa được cấp quyền xem dự án. Liên hệ quản trị viên để được cấp quyền.</p>{% endif %}
-</main>
-<dialog id="detail"><button id="close">Đóng</button><h2></h2><pre></pre><button id="edit">Chỉnh sửa</button></dialog>
-<dialog id="editor">
+<div class="row results"><p id="info" role="status"></p><label><input type="checkbox" id="semantic" checked>Tìm theo ngữ nghĩa khi có E5</label></div>
+<section id="notes" class="panel"></section>
+{% else %}<div class="panel empty">{{icon('home',26)}}<p>Bạn chưa có dự án. Liên hệ quản trị viên để được cấp quyền.</p></div>{% endif %}
+{% endblock %}
+{% block dialogs %}
+<dialog id="detail" aria-labelledby="detail-title"><div class="row"><h2 id="detail-title"></h2><button id="close" class="plain" aria-label="Đóng">{{icon('close')}}</button></div><pre></pre><button id="edit">{{icon('edit')}}Chỉnh sửa</button></dialog>
+<dialog id="editor" aria-labelledby="editor-title">
 <h2 id="editor-title"></h2>
 <form id="write" autocomplete="off" method="post">
 <label>Loại<select name="kind"><option value="flow">Luồng</option><option value="bug">Lỗi</option><option value="rule">Quy tắc</option><option value="architecture">Kiến trúc</option></select></label>
@@ -37,4 +35,4 @@
 <div class="wide error" role="alert" hidden id="save-error"></div>
 <button type="button" id="cancel">Hủy</button><button type="submit">Lưu ghi chú</button>
 </form></dialog>
-</body></html>
+{% endblock %}

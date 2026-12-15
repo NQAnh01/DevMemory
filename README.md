@@ -2,12 +2,20 @@
 
 Bộ nhớ dự án dùng riêng hoặc dùng chung trong nhóm cho Codex, VS Code và Obsidian. Ghi lại **bug, luồng nghiệp vụ, kiến trúc và quy tắc** dưới dạng Markdown. Tìm theo ký hiệu trong code hoặc ý nghĩa tiếng Việt bằng SQLite FTS5, sqlite-vec và multilingual E5 Small INT8. Một container phục vụ nhiều cửa sổ, không cần Ollama, GPU hay API embedding.
 
+## Giao diện web
+
+Đăng nhập, dùng thanh bên để chuyển giữa **Kho kiến thức**, **Dự án**, **Thành viên**, **Kết nối MCP** và **Nhận diện dự án**. Menu chỉ hiện các mục được cấp quyền. Nút mặt trăng hoặc mặt trời ở góc phải đổi chế độ sáng, tối trên trình duyệt này.
+
+- **Thành viên** cho phép tìm theo tên và lọc theo dự án, vai trò. Dùng **Thêm thành viên** cho tài khoản mới hoặc **Phân quyền** cho tài khoản web đã có. Nút ba chấm trên từng dòng mở các thao tác quản lý. Tài khoản ENV chỉ có thể sửa trên máy chủ.
+- **Kết nối MCP** chứa token cá nhân và mẫu cấu hình Codex. **Nhận diện dự án** có hướng dẫn cấp User dùng đường dẫn local đã đăng ký, không yêu cầu sửa repo.
+- Trong **Kho kiến thức**, nhấn thẻ thống kê để lọc theo loại ghi chú. Nhấn lần nữa để bỏ lọc.
+
 ## Dùng chung cho nhóm
 
-1. Root đăng nhập, mở **Thành viên & MCP**. Trong **Dự án**, dùng dự án hiện có hoặc tạo mã mới một lần. Các repo backend và frontend có thể dùng cùng mã.
-2. Vào **Thành viên → Tạo tài khoản**. Tạo riêng mỗi người một tài khoản, chọn dự án và quyền. Gửi mật khẩu riêng qua kênh an toàn. Người nhận đổi mật khẩu trước khi tạo token. Để thêm dự án cho cùng một người, dùng **Phân quyền tài khoản web**.
-3. Trong **Repository**, chọn dự án, nhập `api,client`, tải ZIP và giải nén vào thư mục cha. Mỗi thư mục chứa một file ẩn `.devmemory.json`. Nếu repo dùng tên khác, đặt file tương ứng vào gốc repo. Commit file này cùng hướng dẫn từ [AGENTS.md](integrations/AGENTS.md), giữ nguyên chỉ dẫn khác. Mỗi repo chỉ cần làm một lần.
-4. Mỗi người đăng nhập **Thành viên & MCP → Token cá nhân**. Chọn dự án, tên thiết bị, quyền, thời hạn và lưu token ngay. Cấu hình IDE theo mẫu trên trang hoặc hướng dẫn bên dưới. Không chia sẻ token root. Mở phiên mới, yêu cầu agent đọc file và gọi `memory_get_project` cho từng repo trước khi ghi.
+1. Root đăng nhập, mở **Dự án**, dùng dự án hiện có hoặc tạo mã mới một lần. Các repo backend và frontend có thể dùng cùng mã.
+2. Vào **Thành viên → Thêm thành viên**. Tạo riêng mỗi người một tài khoản, chọn dự án và quyền. Gửi mật khẩu riêng qua kênh an toàn. Người nhận đổi mật khẩu trước khi tạo token. Để thêm dự án cho cùng một người, dùng **Phân quyền tài khoản web**.
+3. Trong **Nhận diện dự án**, chọn dự án, nhập `api,client`, tải ZIP và giải nén vào thư mục cha. Mỗi thư mục chứa một file ẩn `.devmemory.json`. Nếu repo dùng tên khác, đặt file tương ứng vào gốc repo. Commit file này cùng hướng dẫn từ [AGENTS.md](integrations/AGENTS.md), giữ nguyên chỉ dẫn khác. Mỗi repo chỉ cần làm một lần.
+4. Mỗi người đăng nhập **Kết nối MCP → Tạo token**. Chọn dự án, tên thiết bị, quyền, thời hạn và lưu token ngay. Cấu hình IDE theo mẫu trên trang hoặc hướng dẫn bên dưới. Không chia sẻ token root. Mở phiên mới, yêu cầu agent đọc file và gọi `memory_get_project` cho từng repo trước khi ghi.
 
 Ví dụ tham số của `memory_get_project` với một repo có file nhận diện.
 
@@ -15,7 +23,7 @@ Ví dụ tham số của `memory_get_project` với một repo có file nhận d
 {"marker":{"version":1,"project":"erp","module":"api"}}
 ```
 
-Agent đọc file ở máy developer. Máy chủ chỉ nhận thông tin được truyền qua MCP. Root cũng có thể liên kết Git remote tại **Repository**, dùng dạng `github.com/org/repo`. Git qua SSH và HTTPS có thể khớp cùng repo. Nếu marker, remote đã đăng ký và đường dẫn đã biết mâu thuẫn, hệ thống từ chối nhận diện. Các thông tin này không cấp quyền. Server kiểm tra quyền theo tài khoản và dự án.
+Agent đọc file ở máy developer. Máy chủ chỉ nhận thông tin được truyền qua MCP. Root cũng có thể liên kết Git remote tại **Nhận diện dự án**, dùng dạng `github.com/org/repo`. Git qua SSH và HTTPS có thể khớp cùng repo. Nếu marker, remote đã đăng ký và đường dẫn đã biết mâu thuẫn, hệ thống từ chối nhận diện. Các thông tin này không cấp quyền. Server kiểm tra quyền theo tài khoản và dự án.
 
 Dùng `note.module` cho ghi chú mới. Ghi chú cũ mặc định là `shared`. Mỗi dự án dùng chung không gian khóa theo loại ghi chú, nên thêm tiền tố module cho key mới và đường dẫn file. Ví dụ `api-create-order`, `api/app/Order.php`. Module là nhãn phân loại, mọi thành viên có quyền đọc dự án đều xem được tất cả module.
 
@@ -120,7 +128,7 @@ Chỉ chạy một tiến trình Uvicorn. Phiên đăng nhập và bộ đếm g
 
 ## Kết nối trình soạn thảo
 
-URL local là `http://127.0.0.1:8765/mcp`. Khi đã đặt PUBLIC_ORIGIN, thay bằng URL HTTPS có đuôi `/mcp`. Lấy token tại **Thành viên & MCP → Tạo token**. Mỗi client cần header `Authorization: Bearer <token>`. Cookie đăng nhập web không cấp quyền gọi MCP. Nếu nhận 401, kiểm tra token và môi trường tiến trình editor.
+URL local là `http://127.0.0.1:8765/mcp`. Khi đã đặt PUBLIC_ORIGIN, thay bằng URL HTTPS có đuôi `/mcp`. Lấy token tại **Kết nối MCP → Tạo token**. Mỗi client cần header `Authorization: Bearer <token>`. Cookie đăng nhập web không cấp quyền gọi MCP. Nếu nhận 401, kiểm tra token và môi trường tiến trình editor.
 
 **VS Code Chat** — Chạy `MCP: Open User Configuration`, gộp cả `inputs` và `servers.devmemory` từ [mcp.json](integrations/mcp.json). Dùng `MCP: List Servers` để khởi động lại, cung cấp giá trị token khi được hỏi. Dùng cấu hình User thay vì lưu bí mật trong repo.
 

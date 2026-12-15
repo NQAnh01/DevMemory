@@ -139,7 +139,7 @@ def create_app(root=Path(".")):
             and origin != expected
         ):
             return PlainTextResponse("Forbidden", 403)
-        if path in {"/login", "/health", "/static/style.css"}:
+        if path in {"/login", "/health", "/static/style.css", "/static/mark.svg"}:
             return await call_next(request)
         if path == "/mcp" or path.startswith("/mcp/"):
             account = auth.bearer(request.headers.get("authorization", ""))

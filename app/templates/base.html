@@ -1,0 +1,47 @@
+{% from 'icons.html' import icon,brand %}
+{% macro link(id,label) -%}
+<a href="{{'/' if id=='home' else '/settings#'+id}}" data-page="{{id}}">{{icon(id,19)}}{{label}}</a>
+{%- endmacro %}
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}DevMemory{% endblock %}</title>
+<link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/shell.js"></script>
+{% block head %}{% endblock %}
+</head>
+<body>
+{% set manages=(account.root or account.admins) %}
+<div class="app">
+<aside id="sidebar">
+  <div class="mark">{{brand()}}<button class="plain mobile" data-collapse aria-label="Đóng menu">{{icon('close')}}</button></div>
+  <nav aria-label="Điều hướng chính">
+    <small>Không gian làm việc</small>
+    {{link('home','Kho kiến thức')}}
+    {% if account.root %}{{link('projects','Dự án')}}{% endif %}
+    {% if manages %}{{link('members','Thành viên')}}{% endif %}
+    <small>Cấu hình</small>
+    {{link('connect','Kết nối MCP')}}
+    {% if account.root or account.projects %}{{link('repositories','Nhận diện dự án')}}{% endif %}
+    {% if account.writable is not none %}{{link('account','Mật khẩu')}}{% endif %}
+  </nav>
+  <div class="identity">
+    <span class="avatar">{{account.name[:2]|upper}}</span>
+    <div><strong>{{account.name}}</strong><small>{{'Root' if account.root else 'Project Admin' if manages else 'Thành viên'}}</small></div>
+    <form method="post" action="/logout"><button class="plain" title="Đăng xuất" aria-label="Đăng xuất">{{icon('logout')}}</button></form>
+  </div>
+</aside>
+<button class="shade" data-collapse aria-label="Đóng điều hướng"></button>
+<div class="workspace">
+<header><button class="plain" data-collapse aria-controls="sidebar" aria-label="Hiện hoặc ẩn menu">{{icon('panel',19)}}</button>
+<span class="divider"></span><span class="context">DevMemory</span>{{icon('next',14)}}<strong id="location">Kho kiến thức</strong>
+<div class="grow"></div>
+{% block status %}{% endblock %}
+<button class="plain theme" aria-label="Đổi giao diện sáng tối" title="Đổi giao diện sáng tối">{{icon('moon')}}{{icon('sun')}}</button></header>
+<main>{% block content %}{% endblock %}</main>
+</div></div>
+{% block dialogs %}{% endblock %}
+</body>
+</html>

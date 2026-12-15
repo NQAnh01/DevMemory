@@ -23,7 +23,7 @@ async function search() {
   const canWrite=el("#project").selectedOptions[0].dataset.write==="1"
   el("#new").hidden=el("#edit").hidden=!canWrite
   notes.replaceChildren()
-  el("#stats").replaceChildren()
+
   el("#info").textContent="Đang đọc bộ nhớ…"
   try {
     const data=await fetchData("/search",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -31,10 +31,10 @@ async function search() {
     if (seq!==id) return
     el("#engine").textContent=engine[data.encoder]
     for (const [field,title] of Object.entries(kinds)){
-      const card=node("article",title)
-      card.append(node("b",data.counts[field]||0))
-      if(field==="bug") card.append(node("small",data.open+" đang mở"))
-      el("#stats").append(card)
+      const card=el("#stat-"+field)
+      card.querySelector("b").textContent=data.counts[field]||0
+      if(field==="bug") card.querySelector("small").textContent=data.open+" đang mở"
+      card.setAttribute("aria-pressed",el("#kind").value===field)
     }
     const status={recent:"Gần đây",hybrid:"Từ khóa + ngữ nghĩa",keyword:"Từ khóa"}
     el("#info").textContent=status[data.mode]+" · "+data.items.length+" ghi chú (tối đa 50)"+
@@ -43,13 +43,18 @@ async function search() {
     if (!data.items.length) notes.append(node("p","Chưa có kết quả. Thử đổi bộ lọc hoặc thêm ghi chú mới."))
     for(const n of data.items){
       const row=node("button","")
-      row.append(node("small",(n.module||"shared")+" · "+kinds[n.kind]+" / "+states[n.status]+" · "+n.updated.slice(0,10)),node("h3",n.title),node("div",n.excerpt))
+      const glyph=el("#stat-"+n.kind+" .tile").cloneNode(true)
+      const main=node("span",""), state=node("span",states[n.status])
+      main.className="note-content"
+      state.className="tag "+({open:"bug",fixed:"good",verified:"good",draft:"rule"}[n.status])
+      main.append(node("small",kinds[n.kind]+" · "+(n.module||"shared")+" · "+n.updated.slice(0,10)),node("strong",n.title),node("span",n.excerpt))
+      row.append(glyph,main,state)
       row.onclick=async()=>{
         try{
           const info=await fetchData("/notes/"+project+"/"+n.kind+"/"+n.key)
           if(seq!==id)return
-          el("dialog h2").textContent=info.title
-          el("pre").textContent=[info.body,info.evidence&&"Xác minh\n"+info.evidence,...info.files,info.revision].filter(Boolean).join("\n\n")
+          el("#detail h2").textContent=info.title
+          el("#detail pre").textContent=[info.body,info.evidence&&"Xác minh\n"+info.evidence,...info.files,info.revision].filter(Boolean).join("\n\n")
           el("#edit").hidden=!canWrite||(!manage&&info.status==="verified")
           el("#edit").onclick=()=>openEditor(info)
           el("#detail").showModal()
@@ -60,11 +65,16 @@ async function search() {
   }catch(e){if(seq===id)el("#info").textContent=e.message}
 }
 if(el("#search")){
+const projectParam=new URLSearchParams(location.search).get("project")
+if([...el("#project").options].some(o=>o.value===projectParam)) el("#project").value=projectParam
+for (const card of document.querySelectorAll("#stats button")) {
+  card.onclick=()=>{el("#kind").value=el("#kind").value===card.dataset.kind?"":card.dataset.kind;search()}
+}
 el("#close").onclick=()=>el("#detail").close()
 el("#new").onclick=()=>openEditor()
 el("#cancel").onclick=()=>el("#editor").close()
 el("#search").onsubmit=e=>{e.preventDefault();search()}
-el("#project").onchange=()=>{el("#q").value=""; search()}
+el("#project").onchange=()=>{history.replaceState(null,"","/?project="+el("#project").value);el("#q").value=""; search()}
 el("#kind").onchange=search
 el("#semantic").onchange=search
 search()

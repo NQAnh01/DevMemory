@@ -276,3 +276,21 @@ def test_zip_and_approval(site, auth_env):
             expected_hash=result["hash"],
         )
         assert c.get("/notes/ttd/flow/api-note").json()["status"] == "verified"
+
+
+def test_team_ui_is_scoped_to_browser_role(site, auth_env):
+    with open_site(site) as c:
+        assert c.get("/static/mark.svg").status_code == 200
+        assert c.get("/static/settings.js").status_code == 401
+        admin(c, auth_env)
+        html = c.get("/settings").text
+        assert 'data-pane="members"' in html and 'data-action="create"' in html
+        assert 'id="member-q"' in html and 'data-action="role"' in html
+        assert 'data-pane="projects"' in html
+        assert login(c, auth_env["USER1"], auth_env["PASSWORD1"]) == 303
+        html = c.get("/settings").text
+        assert 'data-pane="members"' not in html
+        assert 'data-action="create"' not in html and 'data-action="role"' not in html
+        assert 'data-pane="projects"' not in html
+        assert 'data-pane="connect"' in html and 'data-pane="repositories"' in html
+        assert "Other" not in html

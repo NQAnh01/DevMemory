@@ -1,38 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Kho kiến thức · DevMemory{% endblock %}
+{% block title %}{{ui.knowledge}} · DevMemory{% endblock %}
 {% block head %}<script defer src="/static/dashboard.js"></script>{% endblock %}
-{% block status %}<small id="engine">{{encoder}}</small>{% endblock %}
+{% block status %}<small id="engine">{{ {'active':ui.running,'missing':ui.missing,'sleeping':ui.sleeping,'error':ui.modelError}.get(encoder,'') }}</small>{% endblock %}
 {% block content %}
-<div class="heading"><div><h1>Kho kiến thức</h1><p>Tra cứu luồng nghiệp vụ, lỗi và quy tắc của dự án.</p></div>
-{% if projects %}<div class="actions"><select id="project" aria-label="Dự án">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><button id="new" hidden>{{icon('plus')}}Ghi chú mới</button></div>{% endif %}</div>
+<div class="heading"><div><h1>{{ui.knowledge}}</h1><p>{{ui.knowledgeHint}}</p></div>
+{% if projects %}<div class="actions"><select id="project" aria-label="{{ui.project}}">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><button id="new" hidden>{{icon('plus')}}{{ui.newNote}}</button></div>{% endif %}</div>
 {% if projects %}
 <div id="stats">
-{% for field,title in [('flow','Luồng'),('bug','Lỗi'),('architecture','Kiến trúc'),('rule','Quy tắc')] %}
+{% for field,title in [('flow',ui.flow),('bug',ui.bug),('architecture',ui.architecture),('rule',ui.rule)] %}
 <button class="panel stat" id="stat-{{field}}" data-kind="{{field}}" aria-pressed="false"><span class="tile {{field}}">{{icon(field,20)}}</span><span>{{title}}<b>–</b></span>{% if field=='bug' %}<small></small>{% endif %}</button>
 {% endfor %}
 </div>
-<form id="search"><label class="search">{{icon('search')}}<input type="search" maxlength="400" aria-label="Tìm kiếm" placeholder="Tìm theo nghiệp vụ, lỗi hoặc tên tệp…" id="q" autocomplete="off"></label>
-<select id="kind" aria-label="Loại ghi chú"><option value="">Tất cả loại</option><option value="bug">Lỗi</option><option value="flow">Luồng</option><option value="architecture">Kiến trúc</option><option value="rule">Quy tắc</option></select>
-<button>Tìm kiếm</button></form>
-<div class="row results"><p id="info" role="status"></p><label><input type="checkbox" id="semantic" checked>Tìm theo ngữ nghĩa khi có E5</label></div>
+<form id="search"><label class="search">{{icon('search')}}<input type="search" maxlength="400" aria-label="{{ui.search}}" placeholder="{{ui.searchHint}}" id="q" autocomplete="off"></label>
+<select id="kind" aria-label="{{ui.noteType}}"><option value="">{{ui.allTypes}}</option><option value="bug">{{ui.bugSingle}}</option><option value="flow">{{ui.flowSingle}}</option><option value="architecture">{{ui.architecture}}</option><option value="rule">{{ui.ruleSingle}}</option></select>
+<button>{{ui.search}}</button></form>
+<div class="row results"><p id="info" role="status"></p><label><input type="checkbox" id="semantic" checked>{{ui.semantic}}</label></div>
 <section id="notes" class="panel"></section>
-{% else %}<div class="panel empty">{{icon('home',26)}}<p>Bạn chưa có dự án. Liên hệ quản trị viên để được cấp quyền.</p></div>{% endif %}
+{% else %}<div class="panel empty">{{icon('home',26)}}<p>{{ui.noProjects}}</p></div>{% endif %}
 {% endblock %}
 {% block dialogs %}
-<dialog id="detail" aria-labelledby="detail-title"><div class="row"><h2 id="detail-title"></h2><button id="close" class="plain" aria-label="Đóng">{{icon('close')}}</button></div><pre></pre><button id="edit">{{icon('edit')}}Chỉnh sửa</button></dialog>
+<dialog id="detail" aria-labelledby="detail-title"><div class="row"><h2 id="detail-title"></h2><button id="close" class="plain" aria-label="{{ui.close}}">{{icon('close')}}</button></div><pre></pre><button id="edit">{{icon('edit')}}{{ui.edit}}</button></dialog>
 <dialog id="editor" aria-labelledby="editor-title">
 <h2 id="editor-title"></h2>
 <form id="write" autocomplete="off" method="post">
-<label>Loại<select name="kind"><option value="flow">Luồng</option><option value="bug">Lỗi</option><option value="rule">Quy tắc</option><option value="architecture">Kiến trúc</option></select></label>
-<label>Trạng thái<select name="status"></select></label>
-<label class="wide">Module<input name="module" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="api, client, shared"></label>
-<label class="wide">Mã ghi chú (a-z, 0-9, _ hoặc -)<input required name="key" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="stock-out"></label>
-<label class="wide">Tiêu đề<input required name="title" maxlength="160"></label>
-<label class="wide">Nội dung Markdown<textarea required rows="6" name="body" maxlength="24000"></textarea></label>
-<label class="wide">Bằng chứng xác minh<textarea rows="2" name="evidence" maxlength="2000"></textarea></label>
-<label class="wide">Tệp liên quan (mỗi dòng một đường dẫn tương đối)<textarea rows="2" name="files"></textarea></label>
-<label class="wide">Commit Git<input name="revision" pattern="[0-9a-f]{7,40}"></label>
+<label>{{ui.type}}<select name="kind"><option value="flow">{{ui.flowSingle}}</option><option value="bug">{{ui.bugSingle}}</option><option value="rule">{{ui.ruleSingle}}</option><option value="architecture">{{ui.architecture}}</option></select></label>
+<label>{{ui.status}}<select name="status"></select></label>
+<label class="wide">{{ui.moduleLabel}}<input name="module" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="api, client, shared"></label>
+<label class="wide">{{ui.key}}<input required name="key" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="stock-out"></label>
+<label class="wide">{{ui.title}}<input required name="title" maxlength="160"></label>
+<label class="wide">{{ui.body}}<textarea required rows="6" name="body" maxlength="24000"></textarea></label>
+<label class="wide">{{ui.evidence}}<textarea rows="2" name="evidence" maxlength="2000"></textarea></label>
+<label class="wide">{{ui.files}}<textarea rows="2" name="files"></textarea></label>
+<label class="wide">{{ui.revision}}<input name="revision" pattern="[0-9a-f]{7,40}"></label>
 <div class="wide error" role="alert" hidden id="save-error"></div>
-<button type="button" id="cancel">Hủy</button><button type="submit">Lưu ghi chú</button>
+<button type="button" id="cancel">{{ui.cancel}}</button><button type="submit">{{ui.saveNote}}</button>
 </form></dialog>
 {% endblock %}

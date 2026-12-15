@@ -23,7 +23,7 @@
         document.getElementById('location').textContent = link.textContent
         document.title = link.textContent + ' · DevMemory'
         document.querySelector('.context').textContent =
-          ['home','projects','members'].includes(link.dataset.page) ? 'Không gian làm việc' : 'Cấu hình'
+          ['home','projects','members'].includes(link.dataset.page) ? ui.workspace : ui.settings
       } else link.removeAttribute('aria-current')
     }
     if (narrow.matches) menu(false)

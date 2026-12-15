@@ -195,7 +195,7 @@ def test_project_admin_and_revoke(site, auth_env):
         for name, role in (("lead", "admin"), ("dev", "viewer")):
             change(c, "create", user=name, project="ttd", role=role, password=pw)
         assert login(c, "lead", pw) == 303
-        assert "Phân quyền" in c.get("/settings").text
+        assert "Permissions" in c.get("/settings").text
         change(c, "role", 403, user="lead", project="ttd", role="remove")
         change(c, "role", 403, user="dev", project="other", role="developer")
         change(c, "role", 403, user="dev", project="ttd", role="admin")

@@ -19,11 +19,14 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .auth import LOCAL_HOSTS, SESSION_SECONDS, Auth, TooManyAttempts, read_settings
+from .i18n import template_context, translate
 from .store import Kind, Note, Store, slug
 from .team import Marker, Team
 
 HERE = Path(__file__).parent
-templates = Jinja2Templates(directory=HERE / "templates")
+templates = Jinja2Templates(
+    directory=HERE / "templates", context_processors=[template_context]
+)
 
 
 class Change(BaseModel):
@@ -139,7 +142,14 @@ def create_app(root=Path(".")):
             and origin != expected
         ):
             return PlainTextResponse("Forbidden", 403)
-        if path in {"/login", "/health", "/static/style.css", "/static/mark.svg"}:
+        if path in {
+            "/login",
+            "/health",
+            "/static/style.css",
+            "/static/mark.svg",
+            "/static/language.js",
+            "/static/controls.css",
+        }:
             return await call_next(request)
         if path == "/mcp" or path.startswith("/mcp/"):
             account = auth.bearer(request.headers.get("authorization", ""))
@@ -180,7 +190,7 @@ def create_app(root=Path(".")):
             return templates.TemplateResponse(
                 request,
                 "login.html",
-                {"error": "Quá nhiều lần thử. Vui lòng thử lại sau một phút."},
+                {"error": "throttled"},
                 status_code=429,
                 headers={"Retry-After": "60"},
             )
@@ -188,7 +198,7 @@ def create_app(root=Path(".")):
             return templates.TemplateResponse(
                 request,
                 "login.html",
-                {"error": "Tên đăng nhập hoặc mật khẩu không đúng."},
+                {"error": "invalidLogin"},
                 status_code=401,
             )
         auth.revoke(request.cookies.get(auth.cookie, ""))
@@ -241,7 +251,9 @@ def create_app(root=Path(".")):
     @app.exception_handler(RequestValidationError)
     async def bad_input(request, exc):
         # Do not echo passwords or tokens in validation errors.
-        return PlainTextResponse("Kiểm tra dữ liệu nhập.", status_code=422)
+        return PlainTextResponse(
+            translate(request, "Kiểm tra dữ liệu nhập."), status_code=422
+        )
 
     @app.get("/settings")
     def settings(request: Request):
@@ -286,11 +298,20 @@ def create_app(root=Path(".")):
 
     @app.post("/team/{action}")
     async def update(request: Request, action: str, data: Change):
-        return await run_in_threadpool(team.modify, request.state.account, action, data)
+        try:
+            return await run_in_threadpool(
+                team.modify, request.state.account, action, data
+            )
+        except HTTPException as exc:
+            raise HTTPException(
+                exc.status_code, translate(request, exc.detail)
+            ) from exc
 
     @app.exception_handler(ValueError)
     async def invalid(request, exc):
-        return PlainTextResponse("Kiểm tra dự án hoặc ghi chú.", status_code=400)
+        return PlainTextResponse(
+            translate(request, "Kiểm tra dự án hoặc ghi chú."), status_code=400
+        )
 
     @app.get("/health")
     async def health():

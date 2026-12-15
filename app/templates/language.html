@@ -1,0 +1,5 @@
+<div class="languages" role="group" aria-label="{{ui.language}}">
+  {% for code, label in [('en', 'English'), ('vi', 'Tiếng Việt')] %}
+  <button type="button" lang="{{code}}" title="{{label}}" aria-label="{{label}}" aria-pressed="{{'true' if code==language else 'false'}}" data-lang="{{code}}">{{code|upper}}</button>
+  {% endfor %}
+</div>

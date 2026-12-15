@@ -7,8 +7,8 @@ function notify(text, error=false) {
   message.hidden = false
 }
 for (const time of document.querySelectorAll('time')) {
-  if(time.closest(".expiry") && time.dataset.time*1000<=Date.now()) time.parentNode.classList.add("expired")
-  time.textContent = new Date(Number(time.dataset.time)*1000).toLocaleDateString('vi-VN')
+  if(time.closest(".expiry") && time.dataset.time*1000<=Date.now()) {time.parentNode.classList.add("expired");time.previousSibling.textContent=ui.expired+" "}
+  time.textContent = new Date(Number(time.dataset.time)*1000).toLocaleDateString(document.documentElement.lang)
 }
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.onclick = async () => {
@@ -16,11 +16,11 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     try {
       await navigator.clipboard.writeText(source.textContent)
       const old = Array.from(button.childNodes)
-      button.textContent = 'Đã sao chép'
+      button.textContent = ui.copied
       setTimeout(() => {button.replaceChildren(...old)}, 1500)
     } catch {
       window.getSelection().selectAllChildren(source)
-      button.textContent = 'Nhấn Ctrl+C để sao chép'
+      button.textContent = ui.manualCopy
     }
   }
 }
@@ -50,14 +50,14 @@ if (marker) {
     try {
       const response = await fetch('/bundle/'+project.value+'?modules='+encodeURIComponent(modules.value))
       if (response.status===401) {location.replace('/login');return}
-      if (!response.ok) throw Error('Kiểm tra quyền và nhập tối đa 16 module khác nhau.')
+      if (!response.ok) throw Error(ui.invalidModules)
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
       link.download = 'devmemory-'+project.value+'.zip'
       link.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-    } catch(e){notify(e.message,true)}
+    } catch(e){notify(e instanceof TypeError?ui.network:e.message,true)}
   }
 }
 const memberQuery=byId('member-q')
@@ -75,7 +75,7 @@ if (memberQuery) {
         (roleFilter.value && role!==roleFilter.value)
       if (!row.hidden) visible.add(member)
     }
-    byId('member-count').textContent=visible.size+' thành viên'
+    byId('member-count').textContent=visible.size+" "+(visible.size===1?ui.oneMember:ui.manyMembers)
     byId('no-members').hidden=visible.size>0
   }
   const reset=(project='')=>{
@@ -147,8 +147,8 @@ secret.onclose=()=>{
 }
 window.addEventListener('pagehide',()=>{byId('value').textContent=''})
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
-const done={create:'Đã tạo tài khoản.',role:'Đã cập nhật quyền.',project:'Đã tạo dự án.',revoke:'Đã thu hồi token.',
-  disable:'Đã khóa tài khoản.',enable:'Đã mở khóa.',reset:'Đã đặt lại mật khẩu.',remote:'Đã liên kết Git remote.',unlink:'Đã gỡ liên kết.'}
+const done={create:ui.created,role:ui.roleSaved,project:ui.projectSaved,revoke:ui.revoked,
+  disable:ui.disabled,enable:ui.enabled,reset:ui.resetDone,remote:ui.linked,unlink:ui.unlinked}
 for (const form of document.querySelectorAll('form[data-action]')) {
   form.onsubmit=async event=>{
     event.preventDefault()
@@ -165,23 +165,23 @@ for (const form of document.querySelectorAll('form[data-action]')) {
       })
       if(response.status===401){location.replace('/login');return}
       const result=await response.json().catch(()=>({}))
-      if(!response.ok) throw Error(result.detail || 'Kiểm tra định dạng và các trường bắt buộc.')
+      if(!response.ok) throw Error(result.detail || ui.badForm)
       if(action==='token'){
         modal.close()
         byId('value').textContent=result.token
         secret.showModal()
       } else if(action==='password') location.replace('/login')
       else {
-        try{sessionStorage.setItem('dm-status',data.role==='remove'?'Đã gỡ quyền truy cập.':done[action])}catch{}
+        try{sessionStorage.setItem('dm-status',data.role==='remove'?ui.removed:done[action])}catch{}
         history.replaceState(null,'','#'+sectionFor[action])
         location.reload()
       }
     } catch(e) {
       if (error && modal.open) {
-        error.textContent=e.message
+        error.textContent=e instanceof TypeError?ui.network:e.message
         error.hidden=false
         error.scrollIntoView({block:'nearest'})
-      } else notify(e.message,true)
+      } else notify(e instanceof TypeError?ui.network:e.message,true)
     } finally {submit.disabled=false}
   }
 }

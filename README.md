@@ -4,6 +4,10 @@ Bộ nhớ dự án dùng riêng hoặc dùng chung trong nhóm cho Codex, VS Co
 
 ## Giao diện web
 
+Giao diện mặc định là **English (EN)**. Chọn **VI** ở góc phải trang đăng nhập hoặc trên thanh đầu trang để dùng tiếng Việt. Trình duyệt lưu lựa chọn bằng cookie trong một năm. Đổi ngôn ngữ không thay đổi tên dự án, nội dung ghi chú hay cấu hình MCP.
+
+Dùng phím mũi tên để di chuyển trong danh sách, Enter để chọn và Esc để đóng. Trình duyệt hỗ trợ CSS `base-select` hiển thị menu theo giao diện sáng hoặc tối. Các trình duyệt khác dùng danh sách chọn của hệ thống.
+
 Đăng nhập, dùng thanh bên để chuyển giữa **Kho kiến thức**, **Dự án**, **Thành viên**, **Kết nối MCP** và **Nhận diện dự án**. Menu chỉ hiện các mục được cấp quyền. Nút mặt trăng hoặc mặt trời ở góc phải đổi chế độ sáng, tối trên trình duyệt này.
 
 - **Thành viên** cho phép tìm theo tên và lọc theo dự án, vai trò. Dùng **Thêm thành viên** cho tài khoản mới hoặc **Phân quyền** cho tài khoản web đã có. Nút ba chấm trên từng dòng mở các thao tác quản lý. Tài khoản ENV chỉ có thể sửa trên máy chủ.

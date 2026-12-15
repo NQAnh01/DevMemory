@@ -82,7 +82,7 @@ def test_web(memory, auth_env):
             data={"username": "owner", "password": auth_env["ROOT_PASSWORD"]},
             headers={"origin": "http://127.0.0.1:8765"},
         )
-        assert login.status_code == 200 and "Kho kiến thức" in c.get("/").text
+        assert login.status_code == 200 and "Knowledge base" in c.get("/").text
         assert c.get("/health", headers={"Host": "evil.example"}).status_code == 403
         assert (
             c.post(

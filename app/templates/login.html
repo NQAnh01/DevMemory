@@ -1,23 +1,26 @@
 {% from 'icons.html' import brand,icon %}
 <!doctype html>
-<html lang="vi">
+<html lang="{{language}}">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Đăng nhập · DevMemory</title>
+<title>{{ui.signin}} · DevMemory</title>
 <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/controls.css">
+<script defer src="/static/language.js"></script>
 </head>
 <body class="signin">
 <main>
+{% include 'language.html' %}
 {{brand()}}
 <section class="panel">
-<h1>Đăng nhập</h1>
-<p>Truy cập kho kiến thức của bạn.</p>
+<h1>{{ui.signin}}</h1>
+<p>{{ui.signinHint}}</p>
 <form method="post" action="/login">
-<label>Tên đăng nhập<input name="username" required maxlength="80" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus></label>
-<label>Mật khẩu<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>
-{% if error %}<div class="error" role="alert">{{error}}</div>{% endif %}
-<button type="submit">Đăng nhập {{icon('arrow',17)}}</button>
+<label>{{ui.username}}<input name="username" required maxlength="80" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus></label>
+<label>{{ui.password}}<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>
+{% if error %}<div class="error" role="alert">{{ui[error]}}</div>{% endif %}
+<button type="submit">{{ui.signin}} {{icon('arrow',17)}}</button>
 </form></section>
 </main>
 </body></html>

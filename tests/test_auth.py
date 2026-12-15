@@ -217,3 +217,50 @@ def test_https_origin(root, monkeypatch, auth_env):
         )
         assert c.get(URL + "/health").status_code == 200
         assert c.get(URL + "/login").status_code == 403
+
+
+@pytest.mark.parametrize(
+    "cookie,lang,title,error,kind,roles",
+    [
+        (
+            None,
+            "en",
+            "Sign in",
+            "Incorrect username or password.",
+            "All types",
+            "Permissions",
+        ),
+        (
+            "vi",
+            "vi",
+            "Đăng nhập",
+            "Tên đăng nhập hoặc mật khẩu không đúng.",
+            "Tất cả loại",
+            "Phân quyền",
+        ),
+        (
+            "unknown",
+            "en",
+            "Sign in",
+            "Incorrect username or password.",
+            "All types",
+            "Permissions",
+        ),
+    ],
+)
+def test_language_preference(client, auth_env, cookie, lang, title, error, kind, roles):
+    client.headers["Accept-Language"] = "vi-VN,vi"
+    if cookie:
+        client.cookies.set("dm_language", cookie)
+    page = client.get("/login").text
+    assert f'<html lang="{lang}">' in page
+    assert f"<h1>{title}</h1>" in page
+    assert "data-lang=" in page
+    assert client.get("/static/language.js").status_code == 200
+    assert client.get("/static/controls.css").status_code == 200
+    failed = login(client, {**auth_env, "PASSWORD1": "wrong"})
+    assert failed.status_code == 401 and error in failed.text
+    assert login(client, auth_env, "").status_code == 303
+    dashboard = client.get("/").text
+    assert kind in dashboard and "Accessible" in dashboard
+    assert roles in client.get("/settings").text

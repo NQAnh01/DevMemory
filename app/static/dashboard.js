@@ -1,19 +1,19 @@
 const el = s => document.querySelector(s)
-const kinds = {flow:"Luồng",bug:"Lỗi",architecture:"Kiến trúc",rule:"Quy tắc"}
-const states = {open:"Đang mở",fixed:"Đã sửa",draft:"Bản nháp",verified:"Đã xác minh"}
-const engine = {missing:"Chưa tải E5",sleeping:"E5 đang nghỉ",active:"E5 đang chạy",error:"Lỗi E5"}
+const kinds = {flow:ui.flowSingle,bug:ui.bugSingle,architecture:ui.architecture,rule:ui.ruleSingle}
+const states = {open:ui.open,fixed:ui.fixed,draft:ui.draft,verified:ui.verified}
+const engine = {missing:ui.missing,sleeping:ui.sleeping,active:ui.running,error:ui.modelError}
 function node(tag,text) {
   const n=document.createElement(tag)
   n.textContent=text
   return n
 }
 async function fetchData(path, options) {
-  const r=await fetch(path,options)
-  if (r.status===401) { location.replace("/login"); throw new Error("Phiên đăng nhập đã hết hạn.") }
-  if (r.status===409) throw new Error("Mã đã tồn tại hoặc ghi chú vừa thay đổi. Đọc lại trước khi lưu.")
-  if (r.status===422) throw new Error("Kiểm tra định dạng, đường dẫn và nội dung có chứa dữ liệu bí mật.")
-  if (r.status===403) throw new Error("Bạn không được phép thực hiện thao tác này.")
-  if (!r.ok) throw new Error("Không đọc được dữ liệu. Kiểm tra lại Vault và cấu hình dự án.")
+  const r=await fetch(path,options).catch(()=>{throw new Error(ui.network)})
+  if (r.status===401) { location.replace("/login"); throw new Error(ui.expiredSession) }
+  if (r.status===409) throw new Error(ui.conflict)
+  if (r.status===422) throw new Error(ui.invalidNote)
+  if (r.status===403) throw new Error(ui.denied)
+  if (!r.ok) throw new Error(ui.loadError)
   return r.json()
 }
 let seq=0
@@ -24,7 +24,7 @@ async function search() {
   el("#new").hidden=el("#edit").hidden=!canWrite
   notes.replaceChildren()
 
-  el("#info").textContent="Đang đọc bộ nhớ…"
+  el("#info").textContent=ui.loading
   try {
     const data=await fetchData("/search",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({project,query:el("#q").value,kind:el("#kind").value||null,semantic:el("#semantic").checked})})
@@ -33,28 +33,28 @@ async function search() {
     for (const [field,title] of Object.entries(kinds)){
       const card=el("#stat-"+field)
       card.querySelector("b").textContent=data.counts[field]||0
-      if(field==="bug") card.querySelector("small").textContent=data.open+" đang mở"
+      if(field==="bug") card.querySelector("small").textContent=data.open+" "+ui.openCount
       card.setAttribute("aria-pressed",el("#kind").value===field)
     }
-    const status={recent:"Gần đây",hybrid:"Từ khóa + ngữ nghĩa",keyword:"Từ khóa"}
-    el("#info").textContent=status[data.mode]+" · "+data.items.length+" ghi chú (tối đa 50)"+
-      (data.pending?" · Còn "+data.pending+" đoạn chờ lập chỉ mục":"")+
-      (data.issues.length?" · Cần kiểm tra: "+data.issues.join(", "):"")
-    if (!data.items.length) notes.append(node("p","Chưa có kết quả. Thử đổi bộ lọc hoặc thêm ghi chú mới."))
+    const status={recent:ui.recent,hybrid:ui.hybrid,keyword:ui.keyword}
+    el("#info").textContent=status[data.mode]+" · "+data.items.length+" "+(data.items.length===1?ui.oneNote:ui.manyNotes)+" ("+ui.limit+")"+
+      (data.pending?" · "+ui.pending+" · "+data.pending:"")+
+      (data.issues.length? " · "+ui.review+" · "+data.issues.join(", "):"")
+    if (!data.items.length) notes.append(node("p",ui.noNotes))
     for(const n of data.items){
       const row=node("button","")
       const glyph=el("#stat-"+n.kind+" .tile").cloneNode(true)
       const main=node("span",""), state=node("span",states[n.status])
       main.className="note-content"
       state.className="tag "+({open:"bug",fixed:"good",verified:"good",draft:"rule"}[n.status])
-      main.append(node("small",kinds[n.kind]+" · "+(n.module||"shared")+" · "+n.updated.slice(0,10)),node("strong",n.title),node("span",n.excerpt))
+      main.append(node("small",kinds[n.kind]+" · "+(n.module||"shared")+" · "+displayDate(n.updated)),node("strong",n.title),node("span",n.excerpt))
       row.append(glyph,main,state)
       row.onclick=async()=>{
         try{
           const info=await fetchData("/notes/"+project+"/"+n.kind+"/"+n.key)
           if(seq!==id)return
           el("#detail h2").textContent=info.title
-          el("#detail pre").textContent=[info.body,info.evidence&&"Xác minh\n"+info.evidence,...info.files,info.revision].filter(Boolean).join("\n\n")
+          el("#detail pre").textContent=[info.body,info.evidence&&ui.proof+"\n"+info.evidence,...info.files,info.revision].filter(Boolean).join("\n\n")
           el("#edit").hidden=!canWrite||(!manage&&info.status==="verified")
           el("#edit").onclick=()=>openEditor(info)
           el("#detail").showModal()
@@ -85,7 +85,7 @@ function openEditor(note={}) {
   const project = el("#project").value
   const form = el("#write"), fields = form.elements, error = el("#save-error")
   el("#detail").close()
-  el("#editor-title").textContent = (note.hash ? "Chỉnh sửa" : "Ghi chú mới") + " · " + project
+  el("#editor-title").textContent = (note.hash ? ui.edit : ui.newNote) + " · " + project
   error.hidden=true
   fields.module.value=note.module||"shared"
   fields.kind.value=note.kind || el("#kind").value || "flow"

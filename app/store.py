@@ -18,6 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .embedding import Encoder
 
 Kind = Literal["bug", "flow", "architecture", "rule"]
+Status = Literal["open", "fixed", "draft", "verified"]
+STATUSES = {
+    "bug": ("open", "fixed"),
+    "flow": ("draft", "verified"),
+    "architecture": ("draft", "verified"),
+    "rule": ("draft", "verified"),
+}
 SLUG = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 SECRET = re.compile(
     r"(?i)\bdm_[\w-]{40,}|-----BEGIN [^\n]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}|\b(?:password|api_key|access_token|secret)\s*[:=]\s*\S+|\bbearer\s+[\w.-]{12,}|\w+://[^\s/]+:[^\s/]+@"
@@ -55,16 +62,14 @@ class Note(BaseModel):
         max_length=24000,
         description="Tóm tắt kiến thức đã xác minh, không chép prompt, lịch sử chat hoặc token.",
     )
-    status: Literal["open", "fixed", "verified", "draft"] = "draft"
+    status: Status = "draft"
     evidence: str = Field(default="", max_length=2000)
     files: list[str] = Field(default_factory=list, max_length=48)
     revision: str = Field(default="", pattern=r"^(?:[a-f0-9]{7,40})?$")
 
     @model_validator(mode="after")
     def check(self):
-        if self.status not in (
-            ("open", "fixed") if self.kind == "bug" else ("verified", "draft")
-        ):
+        if self.status not in STATUSES[self.kind]:
             raise ValueError("Bug dùng open/fixed. Ghi chú khác dùng verified/draft.")
         if self.status in ("fixed", "verified") and not self.evidence:
             raise ValueError("Cần bằng chứng kiểm thử hoặc đối chiếu mã nguồn.")
@@ -340,12 +345,17 @@ class Store:
                 (project,),
             ).fetchone()[0]
 
-    def search(self, project, query="", kind="", semantic=True, limit=10):
+    def search(
+        self, project, query="", kind="", semantic=True, limit=10, *, status=None
+    ):
         with self.lock:
             query = query.strip()[:400]
             self.sync(project)
             params = (project, kind, kind)
             where = "project=? AND (?='' OR kind=?)"
+            if status is not None:
+                where += " AND status=?"
+                params += (status,)
             words = re.findall(r"[^\W_]+", query.lower().replace("đ", "d"))[:24]
             mode = "recent"
             pending = None

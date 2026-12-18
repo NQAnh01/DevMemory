@@ -27,6 +27,7 @@
   "search": "Search",
   "searchHint": "Search workflows, bugs or files…",
   "noteType": "Note type",
+  "allStatuses": "All statuses",
   "allTypes": "All types",
   "semantic": "Use semantic search when E5 is available",
   "noProjects": "Ask an administrator for access to a project.",

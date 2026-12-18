@@ -15,12 +15,12 @@ from mcp.server.transport_security import (
     RequestBodyLimitMiddleware,
     TransportSecuritySettings,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .auth import LOCAL_HOSTS, SESSION_SECONDS, Auth, TooManyAttempts, read_settings
 from .i18n import template_context, translate
-from .store import Kind, Note, Store, slug
+from .store import STATUSES, Kind, Note, Status, Store, slug
 from .team import Marker, Team
 
 HERE = Path(__file__).parent
@@ -53,7 +53,14 @@ class Search(BaseModel):
     project: str
     query: str = Field("", max_length=400)
     kind: Kind | None = None
+    status: Status | None = None
     semantic: bool = True
+
+    @model_validator(mode="after")
+    def check_status(self):
+        if self.status is not None and self.status not in STATUSES.get(self.kind, ()):
+            raise ValueError("Select a note type and one of its valid statuses.")
+        return self
 
 
 def create_app(root=Path(".")):
@@ -334,6 +341,7 @@ def create_app(root=Path(".")):
                 },
                 "account": request.state.account,
                 "encoder": store.encoder.state,
+                "statuses": STATUSES,
             },
         )
 
@@ -342,7 +350,12 @@ def create_app(root=Path(".")):
         data.project = web_project(request, data.project)
         with store.lock:
             result = store.search(
-                data.project, data.query, data.kind or "", data.semantic, limit=50
+                data.project,
+                data.query,
+                data.kind or "",
+                data.semantic,
+                limit=50,
+                status=data.status,
             )
             result["counts"] = dict(
                 store.db.execute(

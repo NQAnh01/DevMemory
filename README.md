@@ -13,6 +13,7 @@ Dùng phím mũi tên để di chuyển trong danh sách, Enter để chọn và
 - **Thành viên** cho phép tìm theo tên và lọc theo dự án, vai trò. Dùng **Thêm thành viên** cho tài khoản mới hoặc **Phân quyền** cho tài khoản web đã có. Nút ba chấm trên từng dòng mở các thao tác quản lý. Tài khoản ENV chỉ có thể sửa trên máy chủ.
 - **Kết nối MCP** chứa token cá nhân và mẫu cấu hình Codex. **Nhận diện dự án** có hướng dẫn cấp User dùng đường dẫn local đã đăng ký, không yêu cầu sửa repo.
 - Trong **Kho kiến thức**, nhấn thẻ thống kê để lọc theo loại ghi chú. Nhấn lần nữa để bỏ lọc.
+- Chọn loại bằng thẻ hoặc danh sách để hiện bộ lọc **Trạng thái**. Lỗi (Bug) có **Đang mở / Đã sửa**. Luồng, Kiến trúc và Quy tắc có **Bản nháp / Đã xác minh**. Chọn trạng thái để lọc ngay hoặc chọn **Mọi trạng thái** để xem lại cả nhóm. Đổi loại sẽ đặt lại trạng thái. Có thể kết hợp với từ khóa và tìm kiếm ngữ nghĩa.
 
 ## Dùng chung cho nhóm
 

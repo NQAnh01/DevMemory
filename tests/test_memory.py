@@ -40,6 +40,70 @@ def test_scope(memory):
         memory.search("../a", "x")
 
 
+def test_status_before_result_limit(memory):
+    memory.save(
+        "a",
+        Note(
+            kind="bug",
+            key="resolved",
+            title="Inventory",
+            body="Checked",
+            status="fixed",
+            evidence="Tested",
+        ),
+    )
+    for i in range(51):
+        memory.save("a", bug("Inventory").model_copy(update={"key": f"open-{i}"}))
+
+    for query in ("", "inventory"):
+        result = memory.search(
+            "a", query, "bug", semantic=False, limit=50, status="fixed"
+        )
+        assert [item["key"] for item in result["items"]] == ["resolved"]
+        assert not memory.search("b", query, "bug", status="fixed")["items"]
+
+
+@pytest.mark.parametrize("kind", ["bug", "flow", "architecture", "rule"])
+def test_web_status_filter(memory, auth_env, kind):
+    statuses = ("open", "fixed") if kind == "bug" else ("draft", "verified")
+    for status in statuses:
+        memory.save(
+            "a",
+            Note(
+                kind=kind,
+                key=status,
+                title="Inventory",
+                body="Checked",
+                status=status,
+                evidence="Tested",
+            ),
+        )
+
+    origin = "http://127.0.0.1:8765"
+    with TestClient(create_app(memory.root), base_url=origin) as client:
+        client.post(
+            "/login",
+            data={"username": "reader", "password": auth_env["PASSWORD1"]},
+            headers={"Origin": origin},
+        )
+        assert 'id="status-filter"' in client.get("/").text
+        data = {"project": "a", "kind": kind, "semantic": False}
+        assert len(client.post("/search", json=data).json()["items"]) == 2
+        for status in statuses:
+            for query in ("", "inventory"):
+                params = {**data, "query": query, "status": status}
+                result = client.post("/search", json=params).json()
+                assert [item["status"] for item in result["items"]] == [status]
+                assert result["counts"][kind] == 2
+        invalid = "verified" if kind == "bug" else "open"
+        for args in (
+            {"status": invalid},
+            {"status": "unknown"},
+            {"kind": None, "status": statuses[0]},
+        ):
+            assert client.post("/search", json={**data, **args}).status_code == 422
+
+
 def test_external_edits(memory):
     result = memory.save("a", bug())
     file = memory.vault / result["path"]
@@ -105,8 +169,19 @@ def test_semantic_and_idle(memory):
     memory.encoder.folder = Path("models")
     memory.encoder.idle = 2
     memory.save("a", bug())
+    memory.save(
+        "a",
+        Note(
+            kind="bug",
+            key="other",
+            title="Other",
+            body="Fixed",
+            status="fixed",
+            evidence="Tested",
+        ),
+    )
     memory.save("b", bug("Chỉ dành cho B"))
-    result = memory.search("a", "lượng hàng hóa giảm bất thường")
+    result = memory.search("a", "lượng hàng hóa giảm bất thường", "bug", status="open")
     assert result["mode"] == "hybrid" and result["pending"] == 0
     assert [n["title"] for n in result["items"]] == [bug().title]
     memory.encoder.proc.join(timeout=20)

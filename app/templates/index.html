@@ -12,7 +12,8 @@
 {% endfor %}
 </div>
 <form id="search"><label class="search">{{icon('search')}}<input type="search" maxlength="400" aria-label="{{ui.search}}" placeholder="{{ui.searchHint}}" id="q" autocomplete="off"></label>
-<select id="kind" aria-label="{{ui.noteType}}"><option value="">{{ui.allTypes}}</option><option value="bug">{{ui.bugSingle}}</option><option value="flow">{{ui.flowSingle}}</option><option value="architecture">{{ui.architecture}}</option><option value="rule">{{ui.ruleSingle}}</option></select>
+<select id="kind" data-statuses='{{statuses|tojson}}' aria-label="{{ui.noteType}}"><option value="">{{ui.allTypes}}</option><option value="bug">{{ui.bugSingle}}</option><option value="flow">{{ui.flowSingle}}</option><option value="architecture">{{ui.architecture}}</option><option value="rule">{{ui.ruleSingle}}</option></select>
+<select id="status-filter" name="status" aria-label="{{ui.status}}" hidden disabled><option value="">{{ui.allStatuses}}</option></select>
 <button>{{ui.search}}</button></form>
 <div class="row results"><p id="info" role="status"></p><label><input type="checkbox" id="semantic" checked>{{ui.semantic}}</label></div>
 <section id="notes" class="panel"></section>

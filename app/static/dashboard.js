@@ -1,6 +1,7 @@
 const el = s => document.querySelector(s)
 const kinds = {flow:ui.flowSingle,bug:ui.bugSingle,architecture:ui.architecture,rule:ui.ruleSingle}
 const states = {open:ui.open,fixed:ui.fixed,draft:ui.draft,verified:ui.verified}
+const statuses = JSON.parse(el("#kind")?.dataset.statuses || "{}")
 const engine = {missing:ui.missing,sleeping:ui.sleeping,active:ui.running,error:ui.modelError}
 function node(tag,text) {
   const n=document.createElement(tag)
@@ -27,7 +28,10 @@ async function search() {
   el("#info").textContent=ui.loading
   try {
     const data=await fetchData("/search",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({project,query:el("#q").value,kind:el("#kind").value||null,semantic:el("#semantic").checked})})
+      body:JSON.stringify({
+        project,query:el("#q").value,kind:el("#kind").value||null,
+        status:el("#status-filter").value||null,semantic:el("#semantic").checked
+      })})
     if (seq!==id) return
     el("#engine").textContent=engine[data.encoder]
     for (const [field,title] of Object.entries(kinds)){
@@ -64,20 +68,31 @@ async function search() {
     }
   }catch(e){if(seq===id)el("#info").textContent=e.message}
 }
+function changeKind(kind) {
+  el("#kind").value = kind
+  const filter = el("#status-filter")
+  const choices = statuses[kind] || []
+  filter.replaceChildren(filter.options[0], ...choices.map(v=>new Option(states[v],v)))
+  filter.value = ""
+  filter.hidden = filter.disabled = !choices.length
+  return search()
+}
+
 if(el("#search")){
 const projectParam=new URLSearchParams(location.search).get("project")
 if([...el("#project").options].some(o=>o.value===projectParam)) el("#project").value=projectParam
 for (const card of document.querySelectorAll("#stats button")) {
-  card.onclick=()=>{el("#kind").value=el("#kind").value===card.dataset.kind?"":card.dataset.kind;search()}
+  card.onclick=()=>changeKind(el("#kind").value===card.dataset.kind?"":card.dataset.kind)
 }
 el("#close").onclick=()=>el("#detail").close()
 el("#new").onclick=()=>openEditor()
 el("#cancel").onclick=()=>el("#editor").close()
 el("#search").onsubmit=e=>{e.preventDefault();search()}
 el("#project").onchange=()=>{history.replaceState(null,"","/?project="+el("#project").value);el("#q").value=""; search()}
-el("#kind").onchange=search
+el("#kind").onchange=()=>changeKind(el("#kind").value)
+el("#status-filter").onchange=search
 el("#semantic").onchange=search
-search()
+changeKind(el("#kind").value)
 }
 window.addEventListener("pageshow",e=>{ if(e.persisted)location.reload() })
 
@@ -96,7 +111,8 @@ function openEditor(note={}) {
     fields.evidence.required=["verified","fixed"].includes(fields.status.value)
   }
   fields.kind.onchange=()=>{
-    const options=fields.kind.value==="bug"?["open","fixed"]:(el("#project").selectedOptions[0].dataset.manage==="1"?["draft","verified"]:["draft"])
+    const canVerify=el("#project").selectedOptions[0].dataset.manage==="1"
+    const options=statuses[fields.kind.value].filter(v=>v!=="verified" || canVerify)
     fields.status.replaceChildren(...options.map(v=>new Option(states[v],v)))
     if(note.status) fields.status.value=note.status
     fields.status.onchange()
@@ -113,8 +129,7 @@ function openEditor(note={}) {
         body:JSON.stringify({project,note:body,expected_hash:note.hash||""})})
       el("#editor").close()
       el("#q").value=""
-      el("#kind").value=""
-      await search()
+      await changeKind("")
     } catch(e) {
       error.textContent=e.message
       error.hidden=false

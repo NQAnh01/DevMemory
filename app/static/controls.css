@@ -29,8 +29,29 @@
 .signin .languages button {font-family:system-ui,sans-serif}
 .signin main {padding-block:78px}
 select {text-overflow:ellipsis;transition:border-color .15s,box-shadow .15s}
-@media (min-width:601px) {
+#search label {min-width:0}
+@media (min-width:731px) {
   #kind {width:156px;flex:none}
+  #status-filter {width:176px;flex:none}
+}
+@media (max-width:730px) {
+  #search:has(#status-filter:not([hidden])) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) auto;
+  }
+  #search label {grid-column:1/-1}
+  #search select {width:100%}
+}
+@media (max-width:500px) {
+  #search:has(#status-filter:not([hidden])) {
+    grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);
+    gap:8px;
+  }
+  #search:has(#status-filter:not([hidden])) button {grid-column:1/-1}
+  #search select {font-size:14px;gap:5px;padding-inline-start:9px}
+}
+@media (max-width:360px) {
+  #search:has(#status-filter:not([hidden])) {grid-template-columns:minmax(0,1fr)}
 }
 select:disabled {opacity:.65;cursor:not-allowed}
 select:focus {outline:0;box-shadow:0 0 0 3px var(--focus)}
@@ -124,6 +145,7 @@ select option:checked {background:var(--wash);color:var(--accent-ink);font-weigh
   select[name=status] option::before {
     content:"";border-radius:50%;width:8px;height:8px;background:var(--green);flex:none;
   }
+  select[name=status] option[value=""]::before {background:var(--muted)}
   select[name=status] option[value=open]::before {background:var(--red)}
   select[name=status] option[value=draft]::before {background:var(--gold)}
 }

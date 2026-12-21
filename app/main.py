@@ -1,5 +1,6 @@
 import json
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,7 @@ from zipfile import ZipFile
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from mcp.server.fastmcp import FastMCP
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .auth import LOCAL_HOSTS, SESSION_SECONDS, Auth, TooManyAttempts, read_settings
+from .export import markdown_report
 from .i18n import template_context, translate
 from .store import STATUSES, Kind, Note, Status, Store, slug
 from .team import Marker, Team
@@ -369,6 +371,31 @@ def create_app(root=Path(".")):
                 (data.project,),
             ).fetchone()[0]
             return result
+
+    @app.post("/export")
+    def export_notes(data: Search, request: Request):
+        project = web_project(request, data.project)
+        public_id = team.public(project)
+        total, rows = store.export_rows(
+            project, data.query, data.kind, data.status, data.semantic
+        )
+        if not total:
+            return Response(status_code=204)
+        today = datetime.now(UTC).date().isoformat()
+        parts = ("devmemory", public_id, data.kind, data.status, today)
+        filename = "-".join(part for part in parts if part) + ".md"
+        return StreamingResponse(
+            markdown_report(
+                template_context(request)["ui"],
+                public_id,
+                data.kind,
+                data.status,
+                total,
+                rows,
+            ),
+            media_type="text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.post("/notes")
     def save(data: Save, request: Request):

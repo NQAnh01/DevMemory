@@ -7,6 +7,7 @@ import re
 import sqlite3
 import tempfile
 import unicodedata
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
@@ -348,61 +349,101 @@ class Store:
                 (project,),
             ).fetchone()[0]
 
+    def _dashboard_query(self, project, query, kind, status, semantic, *, index_budget):
+        """Build the same filtered, ordered result set for display and download under the store lock."""
+        self.sync(project)
+        query = unicodedata.normalize("NFC", query.strip())
+        source = "notes n"
+        filters = ["n.project=?"]
+        params = [project]
+        if kind:
+            filters.append("n.kind=?")
+            params.append(kind)
+        if status:
+            filters.append("n.status=?")
+            params.append(status)
+
+        words = re.findall(r"[^\W_]+", query.lower().replace("đ", "d"))
+        if words:
+            source += " JOIN terms ON terms.rowid=n.id"
+            filters.append("terms MATCH ?")
+            tokens = [f'"{word}"' for word in words]
+            # Only complete the last word. Short codes and numbers must match exactly.
+            if len(words[-1]) >= 3 and words[-1].isalpha():
+                tokens[-1] += "*"
+            params.append(" AND ".join(tokens))
+        elif query:
+            filters.append("0")
+
+        scope = f"FROM {source} WHERE " + " AND ".join(filters)
+        total = self.db.execute(f"SELECT count(*) {scope}", params).fetchone()[0]
+        mode = "keyword" if query else "recent"
+        pending = None
+        order = "n.updated DESC,n.id DESC"
+        if words:
+            score = "bm25(terms, 6, 1)"
+            if semantic and total and self.encoder.state != "missing":
+                # Avoid switching ranking halfway through the same result set.
+                pending = self.index(project, budget=index_budget)
+                if not pending:
+                    vectors = self.encoder.encode(["query: " + query])
+                    if vectors:
+                        mode = "hybrid"
+                        # FTS5 scores are negative. A closer chunk boosts the match.
+                        score += """ * (2 - COALESCE((
+                            SELECT min(vec_distance_cosine(c.embedding, ?))
+                            FROM chunks c WHERE c.note=n.id AND c.embedding IS NOT NULL
+                        ), 1))"""
+                        params.append(vectors[0])
+            order = f"{score}, {order}"
+        sql = f"""SELECT n.kind,n.key,n.title,n.status,n.updated,n.payload
+                  {scope} ORDER BY {order}"""
+        return sql, params, total, words, mode, pending
+
+    def export_rows(self, project, query, kind, status, semantic):
+        with self.lock:
+            sql, params, total, _, mode, _ = self._dashboard_query(
+                project, query, kind, status, semantic, index_budget=0
+            )
+            if not total:
+                return 0, iter(())
+            # Pin a WAL snapshot before releasing the lock. A slow download must
+            # not block other readers or hold the application lock across yields.
+            uri = (self.root / "data/memory.db").as_uri() + "?mode=ro"
+            reader = sqlite3.connect(uri, uri=True, check_same_thread=False)
+            try:
+                reader.row_factory = sqlite3.Row
+                if mode == "hybrid":
+                    reader.enable_load_extension(True)
+                    sqlite_vec.load(reader)
+                    reader.enable_load_extension(False)
+                cursor = reader.execute(sql, params)
+            except Exception:
+                reader.close()
+                raise
+
+        def rows():
+            with closing(reader):
+                yield from cursor
+
+        return total, rows()
+
     def search_page(self, project, query, kind, semantic, *, page, status=None):
         """Dashboard search. Only matching notes enter the ranking and page count."""
         with self.lock:
-            self.sync(project)
-            query = unicodedata.normalize("NFC", query.strip())
-            source = "notes n"
-            filters = ["n.project=?"]
-            params = [project]
-            if kind:
-                filters.append("n.kind=?")
-                params.append(kind)
-            if status:
-                filters.append("n.status=?")
-                params.append(status)
-
-            words = re.findall(r"[^\W_]+", query.lower().replace("đ", "d"))
-            if words:
-                source += " JOIN terms ON terms.rowid=n.id"
-                filters.append("terms MATCH ?")
-                tokens = [f'"{word}"' for word in words]
-                # Only complete the last word. Short codes and numbers must match exactly.
-                if len(words[-1]) >= 3 and words[-1].isalpha():
-                    tokens[-1] += "*"
-                params.append(" AND ".join(tokens))
-            elif query:
-                filters.append("0")
-
-            scope = f"FROM {source} WHERE " + " AND ".join(filters)
-            total = self.db.execute(f"SELECT count(*) {scope}", params).fetchone()[0]
+            sql, params, total, words, mode, pending = self._dashboard_query(
+                project,
+                query,
+                kind,
+                status,
+                semantic,
+                index_budget=16 if page == 1 else 0,
+            )
             pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
             page = min(page, pages)
             offset = (page - 1) * PAGE_SIZE
-            mode = "keyword" if query else "recent"
-            pending = None
-            order = "n.updated DESC,n.id DESC"
-            if words:
-                score = "bm25(terms, 6, 1)"
-                if semantic and total and self.encoder.state != "missing":
-                    # Avoid switching ranking halfway through the same result set.
-                    pending = self.index(project, budget=16 if page == 1 else 0)
-                    if not pending:
-                        vectors = self.encoder.encode(["query: " + query])
-                        if vectors:
-                            mode = "hybrid"
-                            # FTS5 scores are negative. A closer chunk boosts the match.
-                            score += """ * (2 - COALESCE((
-                                SELECT min(vec_distance_cosine(c.embedding, ?))
-                                FROM chunks c WHERE c.note=n.id AND c.embedding IS NOT NULL
-                            ), 1))"""
-                            params.append(vectors[0])
-                order = f"{score}, {order}"
             rows = self.db.execute(
-                f"""SELECT n.kind,n.key,n.title,n.status,n.updated,n.payload
-                    {scope} ORDER BY {order} LIMIT ? OFFSET ?""",
-                (*params, PAGE_SIZE, offset),
+                sql + " LIMIT ? OFFSET ?", (*params, PAGE_SIZE, offset)
             )
             return {
                 "items": [self._summary(row, words) for row in rows],

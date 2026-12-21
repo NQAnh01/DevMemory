@@ -8,14 +8,17 @@ function node(tag,text) {
   n.textContent=text
   return n
 }
-async function fetchData(path, options) {
+async function request(path, options) {
   const r=await fetch(path,options).catch(()=>{throw new Error(ui.network)})
   if (r.status===401) { location.replace("/login"); throw new Error(ui.expiredSession) }
   if (r.status===409) throw new Error(ui.conflict)
   if (r.status===422) throw new Error(ui.invalidNote)
   if (r.status===403) throw new Error(ui.denied)
-  if (!r.ok) throw new Error(ui.loadError)
-  return r.json()
+  if (!r.ok) throw new Error(path==="/export" ? ui.exportError : ui.loadError)
+  return r
+}
+async function fetchData(path, options) {
+  return (await request(path,options)).json()
 }
 function pagination(data) {
   for (const pager of document.querySelectorAll(".pager")) {
@@ -61,6 +64,48 @@ function marked(tag,value,words) {
   return out
 }
 let seq=0, timer, currentPage=1
+let exportFilters=null, exporting=false
+function updateExport(filters,total=0) {
+  exportFilters=total ? {filters,total} : null
+  renderExport()
+}
+function renderExport() {
+  const button=el("#export-md")
+  button.disabled=exporting || !exportFilters
+  button.setAttribute("aria-busy",String(exporting))
+  const count=exportFilters ? " ("+exportFilters.total+")" : ""
+  button.querySelector("span").textContent=exporting ? ui.exporting : ui.exportMd+count
+}
+async function exportMarkdown() {
+  if (!exportFilters || exporting) return
+  const snapshot=exportFilters
+  exporting=true
+  renderExport()
+  try {
+    const response=await request("/export",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(snapshot.filters)
+    })
+    if(response.status===204) {
+      if(snapshot===exportFilters) await search()
+      return
+    }
+    const filename=response.headers.get("content-disposition")?.match(/filename="([a-z0-9_-]+\.md)"/i)?.[1]
+    if(!filename || !response.headers.get("content-type")?.startsWith("text/markdown")) throw Error(ui.exportError)
+    const link=document.createElement("a")
+    link.href=URL.createObjectURL(await response.blob())
+    link.download=filename
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+  }catch(e){
+    if(snapshot===exportFilters) el("#info").textContent=e.message || ui.exportError
+  }finally{
+    exporting=false
+    renderExport()
+  }
+}
 async function search(page=1) {
   clearTimeout(timer)
   const query=el("#q").value.trim()
@@ -69,6 +114,11 @@ async function search(page=1) {
   if (top<=1) el("#results-start").scrollIntoView({block:"start"})
 
   const id=++seq, project=el("#project").value, notes=el("#notes")
+  updateExport(null)
+  const filters={
+    project,query,kind:el("#kind").value||null,
+    status:el("#status-filter").value||null,semantic:el("#semantic").checked
+  }
   const manage=el("#project").selectedOptions[0].dataset.manage==="1"
   const canWrite=el("#project").selectedOptions[0].dataset.write==="1"
   el("#new").hidden=el("#edit").hidden=!canWrite
@@ -77,13 +127,11 @@ async function search(page=1) {
   el("#info").textContent=ui.loading
   try {
     const data=await fetchData("/search",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        project,page,query,kind:el("#kind").value||null,
-        status:el("#status-filter").value||null,semantic:el("#semantic").checked
-      })})
+      body:JSON.stringify({...filters,page})})
     if (seq!==id) return
     notes.replaceChildren()
     currentPage=data.page
+    updateExport(filters,data.total)
     pagination(data)
     el("#engine").textContent=engine[data.encoder]
     for (const [field,title] of Object.entries(kinds)){
@@ -153,7 +201,9 @@ for (const card of document.querySelectorAll("#stats button")) {
 el("#close").onclick=()=>el("#detail").close()
 el("#new").onclick=()=>openEditor()
 el("#dismiss-editor").onclick=el("#cancel").onclick=()=>el("#editor").close()
+el("#export-md").onclick=exportMarkdown
 el("#q").oninput=()=>{
+  updateExport(null)
   ++seq
   clearTimeout(timer)
   for(const pager of document.querySelectorAll(".pager")) pager.hidden=true

@@ -222,5 +222,10 @@
   "nextPage": "Next page",
   "page": "Page",
   "semanticHint": "Use semantic similarity to rank notes that match all keywords.",
-  "relatedFiles": "Related files"
+  "relatedFiles": "Related files",
+  "exportMd": "Export MD",
+  "exportHint": "Download all matching notes across all pages as one Markdown file",
+  "exporting": "Exporting…",
+  "exportError": "Could not export notes. Try again.",
+  "noteKey": "Note key"
 }

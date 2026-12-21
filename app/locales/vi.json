@@ -222,5 +222,10 @@
   "nextPage": "Trang sau",
   "page": "Trang",
   "semanticHint": "Dùng độ tương đồng ngữ nghĩa để xếp hạng ghi chú chứa đủ từ khóa.",
-  "relatedFiles": "Tệp liên quan"
+  "relatedFiles": "Tệp liên quan",
+  "exportMd": "Xuất MD",
+  "exportHint": "Tải toàn bộ ghi chú khớp bộ lọc trên mọi trang vào một tệp Markdown",
+  "exporting": "Đang xuất…",
+  "exportError": "Không xuất được ghi chú. Vui lòng thử lại.",
+  "noteKey": "Mã ghi chú"
 }

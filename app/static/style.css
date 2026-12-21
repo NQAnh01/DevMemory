@@ -125,6 +125,20 @@ main:has(#toolbar) .heading{margin-bottom:10px}
 .results{font-size:13px;margin-top:9px;min-height:32px;gap:8px 18px;flex-wrap:wrap}
 .results p{margin-right:auto;min-width:0;max-height:4em;overflow:auto}
 .results label{display:flex;align-items:center;cursor:pointer;font-weight:460}
+#export-md{height:32px;padding:0 11px;gap:6px;font-size:13px;color:var(--accent-ink)}
+#export-md:hover:not(:disabled){background:var(--wash);border-color:var(--accent)}
+#export-md[aria-busy=true]{cursor:progress}
+@media(max-width:990px){
+ .results #info{flex-basis:100%;line-height:1.35}
+ .results label{margin-right:auto}
+}
+@media(max-width:510px){
+ #toolbar .results{display:grid;grid-template-columns:1fr auto;gap:5px 8px}
+ #toolbar #info{grid-column:1;grid-row:1}
+ #export-md{grid-column:2;grid-row:1;justify-self:end;font-size:12px;padding:0 8px}
+ #toolbar .results label{grid-column:1;grid-row:2}
+ #toolbar .results .pager{grid-column:2;grid-row:2}
+}
 .pager{display:flex;align-items:center;justify-content:center;gap:10px;font-size:13px;color:var(--text);font-weight:540;font-variant-numeric:tabular-nums}
 .pager button{width:32px;height:32px;padding:0}
 .pager .prev svg{transform:rotate(180deg)}

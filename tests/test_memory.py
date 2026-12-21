@@ -145,6 +145,83 @@ def test_dashboard_relevance_and_paging(memory, auth_env):
         )
 
 
+def test_filtered_markdown_export(memory, auth_env):
+    for i in range(43):
+        memory.save("a", bug("Đơn hàng QR").model_copy(update={"key": f"case-{i}"}))
+    memory.save("a", bug("Unrelated"))
+    memory.save("b", bug("Đơn hàng QR private"))
+    body = "A" * 350 + "\n\n**Nội dung cuối**"
+    memory.save(
+        "a",
+        Note(
+            kind="bug",
+            key="solved",
+            title="Đơn hàng QR fixed",
+            status="fixed",
+            body=body,
+            module="api",
+            evidence="Đã kiểm thử",
+            revision="123abcd",
+            files=["src/Order.php"],
+        ),
+    )
+    memory.save(
+        "a", Note(kind="flow", key="other", title="Đơn hàng QR flow", body="Other")
+    )
+    origin = "http://127.0.0.1:8765"
+    with TestClient(create_app(memory.root), base_url=origin) as client:
+        data = {"project": "a", "query": "don hang qr", "kind": "bug", "status": "open"}
+        assert client.post("/export", json=data).status_code == 401
+        client.post(
+            "/login",
+            data={"username": "reader", "password": auth_env["PASSWORD1"]},
+            headers={"Origin": origin},
+        )
+        assert client.post("/export", json={**data, "project": "b"}).status_code == 403
+        assert (
+            client.post("/export", json={**data, "status": "verified"}).status_code
+            == 422
+        )
+        assert client.post("/export", json={**data, "query": "zzz"}).status_code == 204
+        response = client.post("/export", json={**data, "page": 2})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/markdown")
+        assert (
+            'attachment; filename="devmemory-a-bug-open-'
+            in response.headers["content-disposition"]
+        )
+        assert response.headers["cache-control"] == "no-store"
+        assert "43 notes" in response.text
+        assert response.text.count("\n## ") == 43
+        assert all(f"`case-{i}`" in response.text for i in range(43))
+        assert not any(
+            s in response.text for s in ["private", "Unrelated", "fixed", "flow"]
+        )
+        assert client.post("/export", json={"project": "a"}).text.count("\n## ") == 46
+        client.cookies.set("dm_language", "vi")
+        fixed = client.post("/export", json={**data, "status": "fixed"}).text
+        assert fixed.count("\n## ") == 1
+        for value in (
+            "Đã sửa",
+            "1 ghi chú",
+            "`api`",
+            body,
+            "Đã kiểm thử",
+            "src/Order.php",
+            "123abcd",
+        ):
+            assert value in fixed
+
+
+def test_export_snapshot(memory):
+    first = memory.save("a", bug("Before"))
+    memory.save("a", bug("Newest").model_copy(update={"key": "newest"}))
+    total, rows = memory.export_rows("a", "", None, None, False)
+    memory.save("a", bug("After"), first["hash"])
+    assert total == 2
+    assert [row["title"] for row in rows] == ["Newest", "Before"]
+
+
 def test_dashboard_excerpt(memory):
     memory.save(
         "a",
@@ -247,6 +324,9 @@ def test_semantic_and_idle(memory):
     memory.save("a", bug("Trừ kho").model_copy(update={"key": "second"}))
     page = memory.search_page("a", "tru kho", "bug", True, page=1)
     assert page["mode"] == "hybrid"
+    total, rows = memory.export_rows("a", "tru kho", "bug", None, True)
+    assert total == 2
+    assert [row["key"] for row in rows] == [n["key"] for n in page["items"]]
     assert {n["key"] for n in page["items"]} == {"duplicate", "second"}
     assert memory.search_page("a", "xyznotfound", "", True, page=1)["total"] == 0
     memory.encoder.proc.join(timeout=20)

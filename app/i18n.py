@@ -29,7 +29,7 @@ _CLIENT_KEYS = [
     "invalidModules",
     "invalidNote",
     "keyword",
-    "limit",
+    "page",
     "linked",
     "loadError",
     "loading",

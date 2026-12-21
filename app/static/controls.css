@@ -35,23 +35,18 @@ select {text-overflow:ellipsis;transition:border-color .15s,box-shadow .15s}
   #status-filter {width:176px;flex:none}
 }
 @media (max-width:730px) {
-  #search:has(#status-filter:not([hidden])) {
-    display:grid;
-    grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) auto;
-  }
-  #search label {grid-column:1/-1}
-  #search select {width:100%}
-}
-@media (max-width:500px) {
-  #search:has(#status-filter:not([hidden])) {
-    grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);
-    gap:8px;
-  }
-  #search:has(#status-filter:not([hidden])) button {grid-column:1/-1}
+  #search {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:8px}
+  #search label {grid-column:1/-1;grid-row:1;padding-right:94px}
+  #search button {grid-column:2;grid-row:1;justify-self:end;z-index:1}
+  #kind {grid-column:1/-1}
+  #search:has(#status-filter:not([hidden])) #kind {grid-column:1}
+  #search input {font-size:15px}
+  #search input::placeholder {text-overflow:ellipsis}
   #search select {font-size:14px;gap:5px;padding-inline-start:9px}
 }
 @media (max-width:360px) {
-  #search:has(#status-filter:not([hidden])) {grid-template-columns:minmax(0,1fr)}
+  #search select {padding-inline:6px;font-size:13px;gap:3px}
+  #search:has(#status-filter:not([hidden])) {grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
 }
 select:disabled {opacity:.65;cursor:not-allowed}
 select:focus {outline:0;box-shadow:0 0 0 3px var(--focus)}

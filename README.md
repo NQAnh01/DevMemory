@@ -15,6 +15,9 @@ Dùng phím mũi tên để di chuyển trong danh sách, Enter để chọn và
 - Trong **Kho kiến thức**, nhấn thẻ thống kê để lọc theo loại ghi chú. Nhấn lần nữa để bỏ lọc.
 - Chọn loại bằng thẻ hoặc danh sách để hiện bộ lọc **Trạng thái**. Lỗi (Bug) có **Đang mở / Đã sửa**. Luồng, Kiến trúc và Quy tắc có **Bản nháp / Đã xác minh**. Chọn trạng thái để lọc ngay hoặc chọn **Mọi trạng thái** để xem lại cả nhóm. Đổi loại sẽ đặt lại trạng thái. Có thể kết hợp với từ khóa và tìm kiếm ngữ nghĩa.
 
+- Danh sách web hiển thị 40 ghi chú mỗi trang. Dùng mũi tên cạnh số trang trên thanh lọc hoặc ở cuối danh sách. Đổi từ khóa hoặc bộ lọc sẽ quay về trang đầu.
+- Trên web, kết quả phải chứa đủ các từ khóa, không phân biệt hoa thường và dấu tiếng Việt. Từ cuối có ít nhất ba chữ cái có thể khớp phần đầu của từ dài hơn. Mã ngắn và số như QR, 123 cần khớp trọn từ. **Xếp hạng bằng E5** ưu tiên kết quả gần nghĩa trong nhóm đã khớp khi chỉ mục sẵn sàng. Tìm kiếm qua MCP vẫn có thể tìm theo ý nghĩa mà không cần trùng mọi từ.
+
 ## Dùng chung cho nhóm
 
 1. Root đăng nhập, mở **Dự án**, dùng dự án hiện có hoặc tạo mã mới một lần. Các repo backend và frontend có thể dùng cùng mã.

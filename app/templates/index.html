@@ -6,6 +6,15 @@
 <div class="heading"><div><h1>{{ui.knowledge}}</h1><p>{{ui.knowledgeHint}}</p></div>
 {% if projects %}<div class="actions"><select id="project" aria-label="{{ui.project}}">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><button id="new" hidden>{{icon('plus')}}{{ui.newNote}}</button></div>{% endif %}</div>
 {% if projects %}
+{% macro pager() %}
+<div class="pager" role="group" aria-label="{{ui.pagination}}" hidden>
+  <button type="button" class="secondary prev" aria-label="{{ui.prevPage}}" title="{{ui.prevPage}}">{{icon('next',16)}}</button>
+  <span></span>
+  <button type="button" class="secondary next" aria-label="{{ui.nextPage}}" title="{{ui.nextPage}}">{{icon('next',16)}}</button>
+</div>
+{% endmacro %}
+<div id="results-start"></div>
+<div id="toolbar">
 <div id="stats">
 {% for field,title in [('flow',ui.flow),('bug',ui.bug),('architecture',ui.architecture),('rule',ui.rule)] %}
 <button class="panel stat" id="stat-{{field}}" data-kind="{{field}}" aria-pressed="false"><span class="tile {{field}}">{{icon(field,20)}}</span><span>{{title}}<b>–</b></span>{% if field=='bug' %}<small></small>{% endif %}</button>
@@ -15,15 +24,31 @@
 <select id="kind" data-statuses='{{statuses|tojson}}' aria-label="{{ui.noteType}}"><option value="">{{ui.allTypes}}</option><option value="bug">{{ui.bugSingle}}</option><option value="flow">{{ui.flowSingle}}</option><option value="architecture">{{ui.architecture}}</option><option value="rule">{{ui.ruleSingle}}</option></select>
 <select id="status-filter" name="status" aria-label="{{ui.status}}" hidden disabled><option value="">{{ui.allStatuses}}</option></select>
 <button>{{ui.search}}</button></form>
-<div class="row results"><p id="info" role="status"></p><label><input type="checkbox" id="semantic" checked>{{ui.semantic}}</label></div>
-<section id="notes" class="panel"></section>
+<div class="row results">
+  <p id="info" role="status"></p>
+  <label title="{{ui.semanticHint}}"><input type="checkbox" id="semantic" checked>{{ui.semantic}}</label>
+  {{pager()}}
+</div>
+</div>
+<section id="notes" class="panel" aria-label="{{ui.knowledge}}"></section>
+{{pager()}}
 {% else %}<div class="panel empty">{{icon('home',26)}}<p>{{ui.noProjects}}</p></div>{% endif %}
 {% endblock %}
 {% block dialogs %}
-<dialog id="detail" aria-labelledby="detail-title"><div class="row"><h2 id="detail-title"></h2><button id="close" class="plain" aria-label="{{ui.close}}">{{icon('close')}}</button></div><pre></pre><button id="edit">{{icon('edit')}}{{ui.edit}}</button></dialog>
+<dialog id="detail" aria-labelledby="detail-title">
+<div class="modal-head"><h2 id="detail-title"></h2>
+<button id="edit" class="secondary">{{icon('edit',16)}}{{ui.edit}}</button>
+<button id="close" class="plain" aria-label="{{ui.close}}" autofocus>{{icon('close')}}</button></div>
+<div class="modal-body" tabindex="0">
+  <pre id="note-body"></pre>
+  <section><h3>{{ui.proof}}</h3><pre id="note-proof"></pre></section>
+  <section><h3>{{ui.relatedFiles}}</h3><pre id="note-files"></pre></section>
+  <section><h3>{{ui.revision}}</h3><pre id="note-revision"></pre></section>
+</div></dialog>
 <dialog id="editor" aria-labelledby="editor-title">
-<h2 id="editor-title"></h2>
+<div class="modal-head"><h2 id="editor-title"></h2><button id="dismiss-editor" class="plain" aria-label="{{ui.close}}">{{icon('close')}}</button></div>
 <form id="write" autocomplete="off" method="post">
+<div class="modal-body">
 <label>{{ui.type}}<select name="kind"><option value="flow">{{ui.flowSingle}}</option><option value="bug">{{ui.bugSingle}}</option><option value="rule">{{ui.ruleSingle}}</option><option value="architecture">{{ui.architecture}}</option></select></label>
 <label>{{ui.status}}<select name="status"></select></label>
 <label class="wide">{{ui.moduleLabel}}<input name="module" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="api, client, shared"></label>
@@ -33,7 +58,9 @@
 <label class="wide">{{ui.evidence}}<textarea rows="2" name="evidence" maxlength="2000"></textarea></label>
 <label class="wide">{{ui.files}}<textarea rows="2" name="files"></textarea></label>
 <label class="wide">{{ui.revision}}<input name="revision" pattern="[0-9a-f]{7,40}"></label>
+</div>
+<div class="modal-actions">
 <div class="wide error" role="alert" hidden id="save-error"></div>
 <button type="button" id="cancel">{{ui.cancel}}</button><button type="submit">{{ui.saveNote}}</button>
-</form></dialog>
+</div></form></dialog>
 {% endblock %}

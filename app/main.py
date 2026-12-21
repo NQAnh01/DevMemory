@@ -52,6 +52,7 @@ class Save(BaseModel):
 class Search(BaseModel):
     project: str
     query: str = Field("", max_length=400)
+    page: int = Field(1, ge=1)
     kind: Kind | None = None
     status: Status | None = None
     semantic: bool = True
@@ -349,12 +350,12 @@ def create_app(root=Path(".")):
     def search(data: Search, request: Request):
         data.project = web_project(request, data.project)
         with store.lock:
-            result = store.search(
+            result = store.search_page(
                 data.project,
                 data.query,
                 data.kind or "",
                 data.semantic,
-                limit=50,
+                page=data.page,
                 status=data.status,
             )
             result["counts"] = dict(

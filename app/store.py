@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
@@ -16,6 +17,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .embedding import Encoder
+
+PAGE_SIZE = 40
 
 Kind = Literal["bug", "flow", "architecture", "rule"]
 Status = Literal["open", "fixed", "draft", "verified"]
@@ -345,6 +348,115 @@ class Store:
                 (project,),
             ).fetchone()[0]
 
+    def search_page(self, project, query, kind, semantic, *, page, status=None):
+        """Dashboard search. Only matching notes enter the ranking and page count."""
+        with self.lock:
+            self.sync(project)
+            query = unicodedata.normalize("NFC", query.strip())
+            source = "notes n"
+            filters = ["n.project=?"]
+            params = [project]
+            if kind:
+                filters.append("n.kind=?")
+                params.append(kind)
+            if status:
+                filters.append("n.status=?")
+                params.append(status)
+
+            words = re.findall(r"[^\W_]+", query.lower().replace("đ", "d"))
+            if words:
+                source += " JOIN terms ON terms.rowid=n.id"
+                filters.append("terms MATCH ?")
+                tokens = [f'"{word}"' for word in words]
+                # Only complete the last word. Short codes and numbers must match exactly.
+                if len(words[-1]) >= 3 and words[-1].isalpha():
+                    tokens[-1] += "*"
+                params.append(" AND ".join(tokens))
+            elif query:
+                filters.append("0")
+
+            scope = f"FROM {source} WHERE " + " AND ".join(filters)
+            total = self.db.execute(f"SELECT count(*) {scope}", params).fetchone()[0]
+            pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+            page = min(page, pages)
+            offset = (page - 1) * PAGE_SIZE
+            mode = "keyword" if query else "recent"
+            pending = None
+            order = "n.updated DESC,n.id DESC"
+            if words:
+                score = "bm25(terms, 6, 1)"
+                if semantic and total and self.encoder.state != "missing":
+                    # Avoid switching ranking halfway through the same result set.
+                    pending = self.index(project, budget=16 if page == 1 else 0)
+                    if not pending:
+                        vectors = self.encoder.encode(["query: " + query])
+                        if vectors:
+                            mode = "hybrid"
+                            # FTS5 scores are negative. A closer chunk boosts the match.
+                            score += """ * (2 - COALESCE((
+                                SELECT min(vec_distance_cosine(c.embedding, ?))
+                                FROM chunks c WHERE c.note=n.id AND c.embedding IS NOT NULL
+                            ), 1))"""
+                            params.append(vectors[0])
+                order = f"{score}, {order}"
+            rows = self.db.execute(
+                f"""SELECT n.kind,n.key,n.title,n.status,n.updated,n.payload
+                    {scope} ORDER BY {order} LIMIT ? OFFSET ?""",
+                (*params, PAGE_SIZE, offset),
+            )
+            return {
+                "items": [self._summary(row, words) for row in rows],
+                "total": total,
+                "page": page,
+                "pages": pages,
+                "page_size": PAGE_SIZE,
+                "mode": mode,
+                "pending": pending,
+                "issues": self.issues[project],
+                "encoder": self.encoder.state,
+            }
+
+    @staticmethod
+    def _summary(row, words=()):
+        item = dict(row)
+        payload = json.loads(item.pop("payload"))
+        item["module"] = payload.get("module", "shared")
+        item["excerpt"] = payload["body"][:210]
+        if words:
+            # Show why the note matched, even for hits deep in a note or in a path.
+            def fold(value):
+                normalized = unicodedata.normalize(
+                    "NFD", value.lower().replace("đ", "d")
+                )
+                return "".join(c for c in normalized if not unicodedata.combining(c))
+
+            terms = {fold(word) for word in words}
+            prefix = (
+                fold(words[-1]) if len(words[-1]) >= 3 and words[-1].isalpha() else None
+            )
+            for value in (
+                payload["body"],
+                payload["evidence"],
+                *payload["files"],
+                item["key"],
+            ):
+                value = unicodedata.normalize("NFC", value)
+                match = next(
+                    (
+                        m
+                        for m in re.finditer(r"[^\W_]+", fold(value))
+                        if m[0] in terms or (prefix and m[0].startswith(prefix))
+                    ),
+                    None,
+                )
+                if match:
+                    start = max(0, match.start() - 32)
+                    item["excerpt"] = ("…" if start else "") + value[
+                        start : start + 210
+                    ]
+                    break
+        return item
+
     def search(
         self, project, query="", kind="", semantic=True, limit=10, *, status=None
     ):
@@ -414,11 +526,7 @@ class Store:
                     (i, project),
                 ).fetchone()
                 if r:
-                    item = dict(r)
-                    payload = json.loads(item.pop("payload"))
-                    item["module"] = payload.get("module", "shared")
-                    item["excerpt"] = payload["body"][:210]
-                    items.append(item)
+                    items.append(self._summary(r))
             return {
                 "items": items,
                 "mode": mode,

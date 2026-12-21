@@ -104,6 +104,66 @@ def test_web_status_filter(memory, auth_env, kind):
             assert client.post("/search", json={**data, **args}).status_code == 422
 
 
+def test_dashboard_relevance_and_paging(memory, auth_env):
+    for i in range(83):
+        memory.save(
+            "a",
+            bug("Đơn hàng QR 123").model_copy(update={"key": f"qr-{i}"}),
+        )
+    memory.save("a", bug("Đơn hàng 1234"))
+    memory.save("b", bug("Đơn hàng QR 123"))
+    origin = "http://127.0.0.1:8765"
+    with TestClient(create_app(memory.root), base_url=origin) as client:
+        client.post(
+            "/login",
+            data={"username": "reader", "password": auth_env["PASSWORD1"]},
+            headers={"Origin": origin},
+        )
+
+        def search(query, page=1):
+            data = {
+                "project": "a",
+                "kind": "bug",
+                "status": "open",
+                "query": query,
+                "page": page,
+            }
+            return client.post("/search", json=data).json()
+
+        for query, total in [("", 84), ("don hang QR", 83), ("đơn 123", 83)]:
+            results = [search(query, page) for page in (1, 2, 3)]
+            assert all(r["pages"] == 3 and r["total"] == total for r in results)
+            assert [len(r["items"]) for r in results] == [40, 40, total - 80]
+            assert len({n["key"] for r in results for n in r["items"]}) == total
+            assert search(query, 999)["items"] == results[-1]["items"]
+        for query in ("QR zzzzzz", "***", "1234 QR"):
+            assert search(query)["total"] == 0
+        assert search("Đơn hàN")["total"] == 84
+        assert search("don", 2)["counts"] == {"bug": 84}
+        assert (
+            client.post("/search", json={"project": "a", "page": 0}).status_code == 422
+        )
+
+
+def test_dashboard_excerpt(memory):
+    memory.save(
+        "a",
+        Note(
+            kind="flow",
+            key="export",
+            title="Export",
+            body="Intro. " * 100 + "Chuyển đơn hàng sang kho khác.",
+            files=["app/ExportService.php"],
+        ),
+    )
+    for query, expected in [
+        ("chuyen", "Chuyển đơn"),
+        ("exportservice", "ExportService.php"),
+    ]:
+        result = memory.search_page("a", query, "", False, page=1)
+        assert expected in result["items"][0]["excerpt"]
+
+
 def test_external_edits(memory):
     result = memory.save("a", bug())
     file = memory.vault / result["path"]
@@ -184,6 +244,11 @@ def test_semantic_and_idle(memory):
     result = memory.search("a", "lượng hàng hóa giảm bất thường", "bug", status="open")
     assert result["mode"] == "hybrid" and result["pending"] == 0
     assert [n["title"] for n in result["items"]] == [bug().title]
+    memory.save("a", bug("Trừ kho").model_copy(update={"key": "second"}))
+    page = memory.search_page("a", "tru kho", "bug", True, page=1)
+    assert page["mode"] == "hybrid"
+    assert {n["key"] for n in page["items"]} == {"duplicate", "second"}
+    assert memory.search_page("a", "xyznotfound", "", True, page=1)["total"] == 0
     memory.encoder.proc.join(timeout=20)
     assert memory.encoder.state == "sleeping"
 

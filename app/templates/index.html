@@ -37,6 +37,15 @@
   {% endfor %}</dl>
   <small>{{ui.contextScope}}</small>
 </details>
+<details id="hook-usage" hidden>
+  <summary>{{ui.hookUsage}}</summary>
+  <div id="hook-rows"></div>
+  <small>{{ui.hookScope}}</small>
+  <section id="hook-links" hidden>
+    <strong>{{ui.hookSuggestions}}</strong>
+    <ul></ul>
+  </section>
+</details>
 <div id="catalog-notice" role="status" hidden></div>
 <div id="results-start"></div>
 <div id="toolbar">

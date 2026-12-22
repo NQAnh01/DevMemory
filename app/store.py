@@ -167,6 +167,7 @@ class Store:
         self.vault = self.root / "vault"
         self.encoder = Encoder(self.root / "models")
         self.lock = RLock()
+        self.hook_notices = {}  # per-session digests only, never stored on disk
         self.issues = {}
         (self.root / "data").mkdir(exist_ok=True)
         self.db = sqlite3.connect(self.root / "data/memory.db", check_same_thread=False)
@@ -190,6 +191,17 @@ class Store:
         CREATE TABLE IF NOT EXISTS checkpoints(
           project TEXT, owner TEXT, done TEXT, next_step TEXT, expires INTEGER,
           PRIMARY KEY(project,owner));
+        CREATE TABLE IF NOT EXISTS hook_resume(
+          project TEXT, owner TEXT, session TEXT, files TEXT, expires INTEGER,
+          PRIMARY KEY(project, owner));
+        CREATE TABLE IF NOT EXISTS hook_metrics(
+          project TEXT, agent TEXT, model TEXT, deliveries INTEGER DEFAULT 0,
+          injected INTEGER DEFAULT 0, baseline INTEGER DEFAULT 0,
+          requests INTEGER DEFAULT 0, inputs INTEGER DEFAULT 0, outputs INTEGER DEFAULT 0,
+          PRIMARY KEY(project, agent, model));
+        CREATE TABLE IF NOT EXISTS hook_links(
+          project TEXT, source TEXT, target TEXT, file TEXT, reference TEXT,
+          PRIMARY KEY(project,source,target,file,reference));
         CREATE TRIGGER IF NOT EXISTS clear_terms AFTER DELETE ON notes BEGIN
           DELETE FROM terms WHERE rowid=old.id;
         END;

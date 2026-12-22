@@ -11,6 +11,13 @@ _CATALOGS = {
 _ERRORS = {value: key for key, value in _CATALOGS["vi"].items()}
 _CLIENT_KEYS = [
     "knowledge",
+    "hookCount",
+    "hookInjected",
+    "hookBaseline",
+    "hookDifference",
+    "hookRequests",
+    "hookInput",
+    "hookOutput",
     "relatedFeatures",
     "menuAdd",
     "menuConflict",

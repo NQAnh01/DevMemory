@@ -11,6 +11,33 @@ const featureNav = (() => {
   const children=code=>catalog.features.filter(f=>f.parent===code)
   const matches=(f,q)=>fold([f.code,label(f),f.description,...(f.urls||[])].join(" ")).includes(q)
 
+  function renderHooks(result){
+    const rows=el("#hook-rows"), links=el("#hook-links")
+    const list=links.querySelector("ul")
+    rows.replaceChildren()
+    list.replaceChildren()
+    for(const m of result.hook_metrics||[]){
+      rows.append(node("strong",m.agent+" · "+m.model))
+      const metrics=node("dl","")
+      const fields=[[ui.hookCount,m.deliveries],[ui.hookInjected,m.injected],
+        [ui.hookBaseline,m.baseline],[ui.hookDifference,m.baseline-m.injected]]
+      if(m.requests)fields.push([ui.hookRequests,m.requests],[ui.hookInput,m.inputs],[ui.hookOutput,m.outputs])
+      for(const [label,value] of fields){
+        const pair=node("div","")
+        pair.append(node("dt",label),node("dd",value.toLocaleString(document.documentElement.lang)))
+        metrics.append(pair)
+      }
+      rows.append(metrics)
+    }
+    for(const link of result.link_suggestions||[]){
+      const item=node("li",link.source+" → "+link.target)
+      item.append(node("code",link.file+" → "+link.reference))
+      list.append(item)
+    }
+    links.hidden=!list.childElementCount
+    el("#hook-usage").hidden=!rows.childElementCount&&links.hidden
+  }
+
   function action(text,run,style="text-link") {
     const btn=node("button",text)
     btn.type="button"
@@ -250,7 +277,7 @@ const featureNav = (() => {
     el("#up-feature").hidden=true
     el("#knowledge-heading h1").textContent=ui.knowledge
     el("#knowledge-heading p").textContent=ui.featureIntro
-    el("#context-usage").hidden=el("#feature-summary").hidden=el("#catalog-notice").hidden=true
+    el("#hook-usage").hidden=el("#context-usage").hidden=el("#feature-summary").hidden=el("#catalog-notice").hidden=true
     el("#notes").replaceChildren()
     el("#info").textContent=ui.loading
     el("#new").disabled=true
@@ -260,6 +287,7 @@ const featureNav = (() => {
       const result=await fetchData("/features/"+project)
       if(id!==requestId)return
       catalog=result
+      renderHooks(result)
       const usage=el("#context-usage"), metrics=result.context_stats
       usage.hidden=!metrics
       if(metrics){

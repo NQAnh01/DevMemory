@@ -226,6 +226,7 @@ def build_context(
     max_tokens=DEFAULT_BUDGET,
     semantic=False,
     bugs_only=False,
+    selected=None,
 ):
     if not MIN_BUDGET <= max_tokens <= MAX_BUDGET:
         raise ValueError("Invalid token budget")
@@ -279,6 +280,8 @@ def build_context(
         if not block:
             continue
         blocks.append(block)
+        if selected is not None:
+            selected.append(note)
         bugs += int(note["kind"] == "bug")
         remaining -= count(block) + 2
     delivered = bool(blocks)

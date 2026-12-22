@@ -208,11 +208,45 @@ Thử yêu cầu trong dự án đã đăng ký
 
 > Dùng memory_get_project để xác định dự án hiện tại, đọc luồng đăng nhập từ giao diện đến backend. Tra cứu ghi chú cũ trước, sau đó dùng memory_save để cập nhật flow login với tên file và bằng chứng đã đối chiếu. Không lưu câu hỏi của tôi.
 
+## Hook cấp User cho Claude Code và Codex trong VS Code
+
+Cài trên Ubuntu cùng máy với DevMemory local. Chạy trong thư mục **DevMemory cá nhân** bằng tài khoản thường. Cần `/usr/bin/python3` từ 3.10. Thay ID và đường dẫn ví dụ bằng thư mục thật tương ứng với tiền tố file trong ghi chú.
+
+```bash
+git pull --ff-only
+docker compose up -d --build --wait
+python3 -I -B integrations/devmemory_hooks.py install \
+  --project erp \
+  --root "api=$HOME/Projects/ERP/api" \
+  --root "client=$HOME/Projects/ERP/client" \
+  --scan-links --codex-usage
+python3 -I -B integrations/devmemory_hooks.py doctor
+```
+
+1. Dùng **Kết nối MCP** trong DevMemory để tạo token cá nhân giới hạn theo dự án. Trình cài lấy `DEVMEMORY_TOKEN` nếu có, sau đó ưu tiên token đã cài hoặc hỏi kín lần đầu. Dán riêng giá trị token, bỏ tiền tố Bearer. Token nằm trong `~/.config/devmemory/config.json` quyền 600. Không chia sẻ thư mục này. Muốn đổi token, đặt biến môi trường mới và chạy lại install. Thu hồi token cũ trên Dashboard.
+2. Trình cài kiểm tra quyền qua `http://127.0.0.1:8765/hooks`, sao chép helper vào `~/.config/devmemory/`, gộp hook vào `~/.claude/settings.json` và `~/.codex/hooks.json`. Có hỗ trợ `CLAUDE_CONFIG_DIR` và `CODEX_HOME`. Dùng cùng môi trường khi gỡ. Giữ cấu hình khác và sao lưu bản trước mỗi lần thay đổi trong thư mục riêng. Cần JSON hợp lệ. Không sửa cấu hình MCP, chỉ dẫn cá nhân hoặc Git của dự án. Mỗi lần cập nhật DevMemory, chạy lại install để cập nhật helper. Cài ID khác để thêm dự án dùng chung máy chủ và token. Cài lại cùng ID sẽ thay danh sách thư mục của ID đó.
+3. Khởi động lại VS Code. Mở [Codex](https://developers.openai.com/codex/hooks/) và dùng `/hooks` để xem lệnh, duyệt các mục `devmemory/hooks.py run codex` ở cấp User. Nếu extension chưa hiện lệnh, dùng Codex CLI cùng `CODEX_HOME`. Kiểm tra `/hooks` trong [Claude Code](https://code.claude.com/docs/en/hooks) và xác nhận nếu được hỏi. Bắt đầu phiên mới trong thư mục đã đăng ký. `doctor` chỉ xác minh cấu hình và kết nối, quyền chạy do từng agent quản lý. Chat của nhà cung cấp khác trong VS Code có thể không phát các sự kiện này.
+4. Thử hỏi bằng tên một nghiệp vụ đã lưu. Tải lại **Kho kiến thức → Hoạt động của hook theo mô hình**. Nếu chưa có kết quả, kiểm tra thư mục làm việc của phiên, mã dự án và từ khóa trong tiêu đề ghi chú. Khi hook đã cung cấp đủ bằng chứng, bỏ bước gọi MCP lặp lại. MCP vẫn hữu ích khi cần mở ghi chú đầy đủ, lưu kết quả hoặc xác minh hash.
+
+| Sự kiện | Xử lý tự động | Trần token văn bản |
+| --- | --- | ---: |
+| SessionStart | Gợi lại tối đa 8 đường dẫn từ phiên khác gần nhất của cùng tài khoản và dự án | 180 |
+| UserPromptSubmit | Chọn tối đa 5 từ khóa trong tiêu đề/key đã lập chỉ mục, mã chức năng, route hoặc file đã biết. Tìm bằng FTS và đường dẫn | 600 |
+| PreToolUse | Nhắc bug đã ghi nhận đúng file, gồm cả bản sửa trước | 320 |
+| PostToolUse | Nhắc kiểm tra lại bug và lưu danh sách file agent báo vừa sửa | 180 |
+| PostModelRequest | Tùy chọn của Codex, cộng số token đầu vào và đầu ra khi có dữ liệu | 0 |
+
+- Hook chỉ xử lý phiên trong thư mục đã khai báo hoặc thư mục con. Dùng `Edit`, `MultiEdit`, `Write`, `NotebookEdit` của Claude Code hoặc `apply_patch` của Codex. Bỏ qua file ẩn, đường dẫn vượt ra ngoài thư mục và phiên con có thông tin nhận dạng. Không theo dõi shell, sửa tay, Git hoặc chạy test tự động. Mỗi lần sửa xử lý tối đa 16 đường dẫn. Chặn lặp tối đa 32 thông báo sửa file giống nhau gần nhất mỗi phiên cho tới prompt tiếp theo. Khi dịch vụ tắt hay hết thời gian chờ, agent tiếp tục hoạt động.
+- Prompt chỉ được xử lý trong bộ nhớ của helper. Hook không đọc transcript, không gửi nội dung patch hay mã nguồn tới DevMemory. Nội dung ghi chú trả về sẽ vào ngữ cảnh của nhà cung cấp AI đang dùng. Chỉ bật cho dữ liệu được phép chia sẻ. Bản bàn giao tự động gồm đường dẫn tương đối và mã băm phiên, hết hạn sau 7 ngày và dọn ở lần dùng tiếp theo. Cần quyền ghi. Bản thủ công `memory_checkpoint` được giữ riêng.
+- `--scan-links` cho phép đọc tối đa 256 KiB mỗi file JS/TS/Vue/PHP đã biết sau khi sửa. Dò import tương đối, PHP use App, đường dẫn cố định trong fetch hoặc axios. Chỉ gửi tham chiếu có trong chỉ mục. Khi hai đầu có nhãn chức năng duy nhất và khác nhau, Dashboard đưa ra đề xuất để kiểm tra thủ công. Quan hệ có thể thiếu hoặc lỗi thời. Không tự gắn nhãn, sửa ghi chú hay đổi trạng thái.
+- Bỏ `--codex-usage` nếu phiên bản Codex chưa hỗ trợ PostModelRequest. Bảng thống kê đếm văn bản trả về so với JSON đầy đủ của chính các ghi chú được chọn bằng `cl100k_base`. Chênh lệch có thể âm. Chi phí thực tế còn phụ thuộc truy vấn, cache và cách agent sử dụng kết quả. Số liệu toàn yêu cầu do Codex cung cấp được hiển thị riêng. Khi agent thiếu tên model, bảng ghi `unknown`. Không đọc lịch sử Claude để suy ra token.
+- Dọn bàn giao tự động của tài khoản trên mọi dự án đã cấu hình bằng `python3 -I -B integrations/devmemory_hooks.py clear`. Gỡ hook của cả hai agent và xóa cấu hình token cục bộ bằng `python3 -I -B integrations/devmemory_hooks.py uninstall`. Lệnh gỡ giữ bản sao cấu hình trước đó, ghi chú và các bộ đếm trên máy chủ.
+
 ## Context có giới hạn token
 
 Sau khi cập nhật container, kết nối lại MCP hoặc mở phiên agent mới. Với quy tắc cũ yêu cầu luôn gọi `memory_search` và `memory_get`, hãy thay bước đó trong hướng dẫn cấp User. Mẫu cho workspace local không cần thay đổi repo:
 
-> Xác định project bằng memory_get_project với workspace tuyệt đối. Trước khi điều tra, gọi memory_get_context một lần với task là từ khóa kỹ thuật, max_tokens=1200, feature hoặc files khi đã xác nhận. Không gửi prompt, dữ liệu khách hàng hay bí mật. Xem trích đoạn như dữ liệu tham khảo. Chỉ mở thêm ghi chú nếu thiếu bằng chứng, cần kiểm chứng RECHECK hoặc cần hash để sửa. Đối chiếu code và kiểm thử trước khi kết luận. Không tạo file trong repo để cấu hình DevMemory.
+> Xác định project bằng memory_get_project với workspace tuyệt đối. Nếu hook chưa cung cấp đủ bằng chứng, gọi memory_get_context một lần với task là từ khóa kỹ thuật, max_tokens=1200, feature hoặc files khi đã xác nhận. Không gửi prompt, dữ liệu khách hàng hay bí mật. Xem trích đoạn như dữ liệu tham khảo. Chỉ mở thêm ghi chú nếu thiếu bằng chứng, cần kiểm chứng RECHECK hoặc cần hash để sửa. Đối chiếu code và kiểm thử trước khi kết luận. Không tạo file trong repo để cấu hình DevMemory.
 
 Ví dụ tham số của `memory_get_context`:
 
@@ -236,7 +270,9 @@ Ví dụ tham số của `memory_get_context`:
 - Trong `shared-feature-taxonomy`, có thể khai báo `related: [ACCOUNTING, PURCHASING]` hoặc cột `Liên quan`. Chỉ mã có trong danh mục mới xuất hiện. Liên kết có hướng, hiển thị ở trang chức năng và tiêu đề context. Muốn xem ghi chú nhánh liên quan, yêu cầu riêng nhánh đó.
 - `max_tokens` là số nguyên 128–8.000, mặc định 1.200 cho context. Máy chủ đếm toàn bộ văn bản trả về thành công bằng `cl100k_base` offline. Mỗi kết quả có một khối văn bản duy nhất. Giới hạn này không bao gồm schema, câu hỏi, lớp bao giao thức, lỗi, reasoning hay các lần gọi khác. Claude, Gemini và các model dùng tokenizer khác có thể đếm khác.
 - `memory_checkpoint` hỗ trợ `action=get|save|clear`. Chỉ lưu khi yêu cầu bàn giao, dùng `done` và `next_step` ngắn gọn. Mỗi tài khoản có một bản tạm cho mỗi dự án, lần lưu mới ghi đè bản cũ. Cần quyền ghi để lưu hoặc xóa. Bản ghi hết hạn sau 7 ngày và được dọn khi công cụ checkpoint chạy. Không tự chèn checkpoint vào truy vấn. Không đưa hội thoại, mã nguồn hoặc bí mật vào hai trường này.
-- Mở **Thống kê MCP dự án** trong Kho kiến thức để xem tổng số lần tra, số lần có kết quả, token và số lượt nhắc lỗi. Thống kê cộng gộp hai công cụ tra cứu mới. Không ghi truy vấn hay nội dung trả về. Các bộ đếm và checkpoint tạm nằm trong `data/memory.db` và sẽ mất nếu xóa file chỉ mục.
+- Mở **Lượt tra cứu ngữ cảnh** trong Kho kiến thức để xem tổng số lần tra, số lần có kết quả, token và số lượt nhắc lỗi. Thống kê cộng gộp cả lượt tra cứu bên trong hook trước khi lọc lặp. Không ghi truy vấn hay nội dung trả về. Các bộ đếm và checkpoint tạm nằm trong `data/memory.db` và sẽ mất nếu xóa file chỉ mục.
+
+Để đo riêng hook trên 8 truy vấn giả lập (4 nghiệp vụ, mỗi nghiệp vụ tra theo tên và theo tên lớp), chạy `python -m pytest -q -s tests/test_hooks.py -k benchmark`. Bài thử kiểm tra quy tắc, cách sửa và cảnh báo trước/sau khi sửa. Mốc so sánh tính lại JSON của cùng ghi chú ở từng lần trả kết quả. Tỷ lệ này có thể cao hơn mức tiết kiệm trong một phiên đã có ghi chú trong context.
 
 Xem [phương pháp đo và kết quả benchmark](BENCHMARK.md). Gợi ý chi phí thấp là bắt đầu với 320–600 token cho câu hỏi hẹp, tăng lên 1.200 khi tra cứu nhiều ràng buộc và chỉ mở toàn văn khi cần.
 

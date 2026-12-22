@@ -24,6 +24,18 @@ Dùng phím mũi tên để di chuyển trong danh sách, Enter để chọn và
 
 Trong **Ghi chú mới** hoặc **Sửa**, chọn một hay nhiều nhãn đã xác nhận. Chọn nhãn trong trang chi tiết để chuyển đến chức năng tương ứng. Không chắc chắn thì để trống. **Chưa phân loại → Báo cáo phân loại toàn dự án (.md)** liệt kê key, mô-đun, loại và trạng thái của ghi chú thiếu nhãn hoặc mang mã ngoài danh mục, kèm danh sách tệp lỗi nếu có. Báo cáo dùng tất cả các trang, bỏ qua bộ lọc và không chứa nội dung ghi chú. Tài khoản cần có quyền đọc dự án.
 
+#### Thêm chức năng con theo màn hình
+
+Trong thanh bên, chọn nhóm rồi nhấn **Thêm chức năng con** (EN **Add menu item**). Nhập tên menu và đường dẫn đã kiểm chứng trên màn hình hoặc trong mã nguồn. Chỉ nhập phần đường dẫn, bỏ tên miền, query và dữ liệu cá nhân. Xác nhận, bấm **Chèn vào danh mục**, kiểm tra nội dung rồi **Lưu ghi chú**. Nếu chưa có danh mục, DevMemory chuẩn bị một ghi chú kiến trúc mới. Nếu danh mục đã xác minh, cần quyền quản trị dự án để chỉnh sửa.
+
+Có thể dán trực tiếp từng dòng sau vào ghi chú danh mục, thay bằng thông tin thực tế.
+
+```text
+Nhóm WAREHOUSE, Chức năng: "Nhập hàng", Route: /stock/receive
+```
+
+Cũng có thể dùng bảng Markdown với các cột `Nhóm | Tên menu | Route` hoặc `Tên menu | Route` dưới tiêu đề `## WAREHOUSE`. Trường `Route` thể hiện đường dẫn đã xác nhận. Cột `URL` chỉ cung cấp thông tin hiển thị và vẫn cần bằng chứng riêng. Nếu thiếu mã con, DevMemory tạo mã theo nhóm và đường dẫn, ví dụ `WAREHOUSE.STOCK.RECEIVE`. Có thể dùng cột `Mã` để chỉ định mã ổn định nếu route thay đổi. Hai chức năng cùng mã cần được rà soát trước khi sử dụng. Tìm theo tên, mã hoặc đường dẫn trong ô tìm chức năng ở thanh bên hay trong hộp chọn nhãn. Việc thêm menu không tự gắn nhãn vào ghi chú cũ.
+
 #### Danh mục shared-feature-taxonomy
 
 Mỗi dự án dùng một ghi chú có key `shared-feature-taxonomy`, mô-đun `shared`. Nếu đã có ghi chú, giữ nguyên nội dung và bổ sung một bảng Markdown hoặc khối YAML/JSON có cấu trúc khi cần. Ví dụ minh họa dưới đây dùng dữ liệu giả. Chỉ khai báo mã con thật sau khi đối chiếu mã nguồn.

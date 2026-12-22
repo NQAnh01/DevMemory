@@ -262,3 +262,58 @@ def test_minimal_relabel_preserves_verified(tmp_path):
     assert updated["feature_codes"] == ["HR"]
     assert all(updated[k] == v for k, v in NOTE.items())
     s.close()
+
+
+def test_menu_urls_do_not_assign_labels_or_prove_subfeatures(tmp_path):
+    s = Store(tmp_path)
+    note = Note(
+        kind="architecture",
+        key=TAXONOMY,
+        title="Catalog",
+        body="""| Mã | Mã cha | Tên menu | URL | Bằng chứng |
+| --- | --- | --- | --- | --- |
+| WAREHOUSE | | Kho | /stock | |
+| COUNT | WAREHOUSE | Kiểm kê | `/stock/count` | StockController::count |
+| UNKNOWN | WAREHOUSE | Chưa rõ | /stock/Service.js | |
+""",
+    )
+    s.save("demo", note)
+    s.save("demo", Note(**NOTE))
+    info = s.feature_overview("demo")
+    catalog = {row["code"]: row for row in info["features"]}
+    assert catalog["WAREHOUSE"]["name"] == "Kho"
+    assert catalog["COUNT"]["name"] == "Kiểm kê"
+    assert catalog["COUNT"]["urls"] == ["/stock/count"]
+    assert "UNKNOWN" not in catalog
+    assert info["counts"] == {"all": 2, "unclassified": 2}
+    s.close()
+
+
+def test_menu_notation_and_route_scope(tmp_path):
+    s = Store(tmp_path)
+    note = Note(
+        kind="architecture",
+        key=TAXONOMY,
+        title="Catalog",
+        body="""# Screen list
+Nhóm marketing, chức năng: "Đơn mẫu", Route: /sample
+Group HR, Menu: "Staff", Route: /sample
+Nhóm HR, chức năng: "Only a URL", URL: /unconfirmed
+## WAREHOUSE
+| Tên menu | Route |
+| --- | --- |
+| Ship | /stock/ship |
+""",
+    )
+    s.save("demo", note)
+    info = s.feature_overview("demo")
+    rows = {f["code"]: f for f in info["features"]}
+    assert rows["MARKETING.SAMPLE"]["name"] == "Đơn mẫu"
+    assert rows["HR.SAMPLE"]["urls"] == ["/sample"]
+    assert rows["WAREHOUSE.STOCK.SHIP"]["parent"] == "WAREHOUSE"
+    assert "HR.UNCONFIRMED" not in rows
+    assert info["skipped"] == 1
+    s.save("demo", Note(**NOTE, feature_codes=["HR.SAMPLE"]))
+    assert not s.search("demo", feature="MARKETING")["items"]
+    assert len(s.search("demo", feature="HR")["items"]) == 1
+    s.close()

@@ -25,6 +25,7 @@ ROOTS = (
 CODE = r"^[A-Z][A-Z0-9._-]{0,95}$"
 PROOF = re.compile(
     r"(?:\b(?:GET|POST|PUT|DELETE|PATCH)\s+/\S+"
+    r"|^route:\s+/[\w-]"
     r"|\b(?:routes?|controllers?|services?|models?)[/\\][\w-]+"
     r"|\b\w+(?:Controller|Service|Model)(?:\b|::)"
     r"|\b[\w-]+\.[cm]?jsx?\b)",
@@ -42,6 +43,15 @@ def strings(value):
     if not isinstance(value, list):
         return []
     return [s.strip(" `") for s in value[:64] if isinstance(s, str) and s.strip(" `-")]
+
+
+MENU = re.compile(
+    r"(?:[-*]\s+)?(?:Nhóm|Group)\s*:?\s*([A-Z0-9-]+)\s*[,;]\s*"
+    r"(?:chức năng|feature|menu)\s*:\s*(.+?)\s*[,;]\s*"
+    r"(URL|Route)\s*:\s*(/\S+)\s*",
+    re.IGNORECASE,
+)
+ROUTE = re.compile(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?")
 
 
 def entries(body):
@@ -65,6 +75,10 @@ def entries(body):
         "mã chức năng": "code",
         "feature_code": "code",
         "cha": "parent",
+        "nhóm": "parent",
+        "nhóm chức năng": "parent",
+        "group": "parent",
+        "route client": "route",
         "mã cha": "parent",
         "parent_code": "parent",
         "chức năng cha": "parent",
@@ -74,6 +88,13 @@ def entries(body):
         "đường dẫn client": "client",
         "đường dẫn api": "api",
         "tên": "name",
+        "tên menu": "name",
+        "tên chức năng": "name",
+        "menu": "name",
+        "menu name": "name",
+        "url": "urls",
+        "url client": "urls",
+        "url màn hình": "urls",
         "chức năng": "name",
         "mô tả": "description",
         "bằng chứng": "evidence",
@@ -81,21 +102,53 @@ def entries(body):
         "backend": "api",
     }
     headers = []
+    group = ""
+    fenced = False
     for line in body.splitlines():
+        line = line.strip()
+        if line.startswith("```"):
+            fenced = not fenced
+            headers = []
+            continue
+        if fenced:
+            continue
+        if line.startswith("#"):
+            heading = re.fullmatch(
+                r"#+\s+(?:(?:Nhóm|Group)\s*:?\s*)?([A-Z0-9-]+)", line, re.IGNORECASE
+            )
+            group = heading[1].upper() if heading else ""
+        match = MENU.fullmatch(line)
+        if match:
+            yield {
+                "parent": match[1],
+                "name": match[2].strip('"“” '),
+                match[3].lower(): match[4],
+            }
+            headers = []
+            continue
         if "|" not in line:
             headers = []
             continue
         fields = [cell.strip(" `") for cell in line.strip().strip("|").split("|")]
         keys = [names.get(c.lower(), c.lower()) for c in fields]
-        if "code" in keys and not headers:
+        if not headers and (
+            "code" in keys or ("name" in keys and ("route" in keys or "urls" in keys))
+        ):
             headers = keys
-        elif headers and len(fields) == len(headers):
-            yield dict(zip(headers, fields, strict=True))
+        elif (
+            headers
+            and len(fields) == len(headers)
+            and not all(re.fullmatch(r":?-+:?", c) for c in fields)
+        ):
+            row = dict(zip(headers, fields, strict=True))
+            if group in ROOTS and not row.get("code") and "parent" not in row:
+                row["parent"] = group
+            yield row
 
 
 def catalog(db, project):
     notes = db.execute(
-        "SELECT kind,payload FROM notes WHERE project=? AND key=? AND COALESCE(json_extract(payload,'$.module'),'shared')='shared'",
+        "SELECT kind,status,payload FROM notes WHERE project=? AND key=? AND COALESCE(json_extract(payload,'$.module'),'shared')='shared'",
         (project, TAXONOMY),
     ).fetchall()
     base = {
@@ -107,6 +160,7 @@ def catalog(db, project):
             "client": [],
             "api": [],
             "evidence": [],
+            "urls": [],
         }
         for code in ROOTS
     }
@@ -115,22 +169,40 @@ def catalog(db, project):
         if notes:
             result["state"] = "ambiguous"
         return result
-    result.update(source=notes[0]["kind"], state="unreadable")
+    result.update(
+        source=notes[0]["kind"],
+        state="unreadable",
+        verified=notes[0]["status"] == "verified",
+    )
     seen = set()
     duplicates = set()
     for row in entries(json.loads(notes[0]["payload"])["body"]):
-        code = row.get("code")
-        if not isinstance(code, str) or not re.fullmatch(CODE, code):
-            continue
-        if code in seen:
-            duplicates.add(code)
+        parent = row.get("parent") or ""
+        if not isinstance(parent, str):
             result["skipped"] += 1
             continue
-        seen.add(code)
-        parent = row.get("parent") or ""
-        if parent in ("-", "—"):
-            parent = ""
+        parent = "" if parent in ("-", "—") else parent.strip().upper()
         paths = {key: strings(row.get(key)) for key in ("client", "api", "evidence")}
+        # Explicitly confirmed routes are evidence. Plain menu URLs alone are not.
+        urls = strings(row.get("urls", row.get("url")))
+        route = row.get("route")
+        if isinstance(route, str) and ROUTE.fullmatch(route):
+            if route not in urls:
+                urls.insert(0, route)
+            paths["evidence"].append("Route: " + route)
+        code = row.get("code")
+        if (
+            not code
+            and parent in ROOTS
+            and isinstance(row.get("name"), str)
+            and row["name"].strip()
+            and len(urls) == 1
+            and ROUTE.fullmatch(urls[0])
+        ):
+            code = parent + "." + urls[0].strip("/").replace("/", ".").upper()
+        if not isinstance(code, str) or not re.fullmatch(CODE, code):
+            result["skipped"] += 1
+            continue
         if (code in ROOTS and parent) or (
             code not in ROOTS
             and (
@@ -140,8 +212,13 @@ def catalog(db, project):
         ):
             result["skipped"] += 1
             continue
+        if code in seen:
+            duplicates.add(code)
+            result["skipped"] += 1
+            continue
+        seen.add(code)
         result["state"] = "ready"
-        item = dict(code=code, parent=parent, **paths)
+        item = dict(code=code, parent=parent, urls=urls, **paths)
         for key in ("name", "description"):
             value = row.get(key, "")
             item[key] = value if isinstance(value, str) else ""

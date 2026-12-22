@@ -22,7 +22,8 @@
 #feature-tree .tree-toggle{flex:none;width:25px;height:30px}
 .tree-toggle:before{content:"";width:6px;height:6px;transform:rotate(-45deg);border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted)}
 .tree-toggle[aria-expanded=true]:before{transform:rotate(45deg)}
-#feature-tree .level-1 .tree-choice{font-size:12px;letter-spacing:.01em}
+#feature-tree .level-1 .tree-choice{font-size:12px;letter-spacing:.01em;min-width:0}
+#feature-tree .level-1 .tree-choice span{white-space:normal;overflow-wrap:anywhere}
 .level-2{margin-left:17px;border-left:1px solid var(--line)}
 #feature-tree .level-2 span{white-space:normal;overflow-wrap:anywhere;font-size:12px}
 .kind-branch{display:grid;border-left:1px solid var(--line);margin:2px 0 6px 12px;padding-left:12px}
@@ -118,3 +119,13 @@ button.feature-tag:hover{background:var(--accent);color:var(--canvas)}
  #notes .note-content .feature-tags{gap:3px}
  #notes button{scroll-margin-top:55dvh}
 }
+
+#feature-tree .level-2 .tree-choice{min-width:0}
+#feature-tree .tree-choice small{display:block;margin:2px 0 0;color:var(--muted);font-size:11px;text-transform:none;letter-spacing:0;font-weight:450}
+#feature-tree .catalog-link{display:flex;width:100%;justify-content:start;white-space:normal}
+#menu-entry{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;padding:12px 14px;min-width:0;margin:0;border:1px solid var(--line);border-radius:10px}
+#menu-entry .wide{grid-column:1/-1}
+#menu-entry .menu-check{display:flex;align-items:center;gap:9px;flex-direction:row}
+#menu-error{color:var(--red)}
+#menu-error:empty{display:none}
+#insert-menu{justify-self:start;white-space:normal}

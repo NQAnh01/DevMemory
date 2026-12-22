@@ -5,11 +5,11 @@ const featureNav = (() => {
   const selector=()=>el("#feature-filter")
   const moduleFilter=()=>el("#module-filter")
   const active=()=>selector().value
-  const label=f=>f.name && f.name!==f.code ? f.code+" · "+f.name : f.code
+  const label=f=>f.name && f.name!==f.code ? (f.parent?f.name:f.code+" · "+f.name) : f.code
   const caption=code=>index.has(code) ? label(index.get(code)) : code
   const types=["flow","rule","bug","architecture"]
   const children=code=>catalog.features.filter(f=>f.parent===code)
-  const matches=(f,q)=>fold(label(f)+" "+f.description).includes(q)
+  const matches=(f,q)=>fold([f.code,label(f),f.description,...(f.urls||[])].join(" ")).includes(q)
 
   function action(text,run,style="text-link") {
     const btn=node("button",text)
@@ -56,9 +56,11 @@ const featureNav = (() => {
       }
       const btn=action("",()=>choose(code),"tree-choice")
       btn.dataset.feature=code
-      btn.title=name
+      btn.title=[name,...(index.get(code)?.urls||[])].join(" · ")
       if(active()===code) btn.setAttribute("aria-current","page")
-      btn.append(node("span",name),node("b",catalog.counts[code||"all"]||0))
+      const title=node("span",name)
+      if(level===2&&index.get(code).urls?.length)title.append(node("small",index.get(code).urls[0]))
+      btn.append(title,node("b",catalog.counts[code||"all"]||0))
       line.append(btn)
       root.append(line)
       if(!open || !level)return
@@ -81,11 +83,67 @@ const featureNav = (() => {
       const subs=children(f.code)
       const matching=subs.filter(child=>matches(child,q))
       if(!matches(f,q)&&!matching.length)continue
-      branch(f.code,f.code,1,matches(f,q)?subs:matching)
+      branch(f.code,label(f),1,matches(f,q)?subs:matching)
       visible++
     }
     if(!visible) root.append(node("p",ui.noFeatures))
     if(catalog.source)root.append(action(ui.catalogTitle,()=>openLinked(catalog.source,"shared-feature-taxonomy"),"catalog-link"))
+    const rights=el("#project").selectedOptions[0].dataset
+    if(catalog.state!=="ambiguous"&&rights.write==="1"&&(!catalog.verified||rights.manage==="1")){
+      root.append(action(ui.menuAdd,openMenu,"catalog-link"))
+    }
+  }
+  async function openMenu(){
+    closeDrawer()
+    const project=el("#project").value
+    const key="shared-feature-taxonomy"
+    try{
+      const info=catalog.source ? await fetchData("/notes/"+project+"/"+catalog.source+"/"+key) :
+        {kind:"architecture",module:"shared",key,title:ui.catalogTitle}
+      if(project!==el("#project").value)return
+      if(info.status==="verified"&&el("#project").selectedOptions[0].dataset.manage!=="1"){
+        showDetail(info,true,false)
+        return
+      }
+      openEditor(info,true)
+    }catch(error){el("#info").textContent=error.message}
+  }
+  function setupMenu(visible){
+    const helper=el("#menu-entry")
+    helper.hidden=!visible
+    const submit=el("#write [type=submit]")
+    submit.disabled=visible
+    if(!visible)return
+    const group=el("#menu-group"),name=el("#menu-name"),route=el("#menu-route")
+    const error=el("#menu-error")
+    group.replaceChildren(new Option(ui.chooseFeature,""),...children("").map(f=>new Option(f.code,f.code)))
+    group.value=index.get(active())?.parent||index.get(active())?.code||""
+    name.value=route.value=error.textContent=""
+    el("#menu-confirm").checked=false
+    el("#insert-menu").onclick=()=>{
+      const parent=group.value, title=name.value.trim(), path=route.value.trim()
+      if(!parent||!title||!/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?$/.test(path)||!el("#menu-confirm").checked){
+        error.textContent=ui.menuInvalid
+        return
+      }
+      const code=parent+"."+path.replace(/^\/|\/$/g,"").replaceAll("/",".").toUpperCase()
+      const body=el("#write [name=body]")
+      const line=document.documentElement.lang==="vi" ?
+        'Nhóm '+parent+', Chức năng: "'+title+'", Route: '+path :
+        'Group '+parent+', Menu: "'+title+'", Route: '+path
+      if(code.length>96||index.has(code)||children(parent).some(f=>f.urls?.includes(path))){
+        error.textContent=ui.menuConflict
+        return
+      }
+      const next=(body.value ? body.value+"\n\n":"")+line
+      if(next.length>body.maxLength){error.textContent=ui.invalidNote;return}
+      body.value=next
+      helper.hidden=true
+      submit.disabled=false
+      body.focus()
+      body.setSelectionRange(next.length,next.length)
+      body.scrollTop=body.scrollHeight
+    }
   }
   async function openLinked(kind,key){
     closeDrawer()
@@ -104,13 +162,17 @@ const featureNav = (() => {
     up.onclick=()=>choose(f?.parent||"")
     const heading=el("#knowledge-heading")
     heading.querySelector("h1").textContent=f?label(f):unknown?ui.unclassified:ui.knowledge
-    heading.querySelector("p").textContent=f?f.description||ui.descEmpty:unknown?ui.unclassifiedHint:ui.featureIntro
+    heading.querySelector("p").textContent=f?[f.urls?.[0],f.description].filter(Boolean).join(" · ")||ui.descEmpty:unknown?ui.unclassifiedHint:ui.featureIntro
     const details=el("#feature-summary")
     details.hidden=!f
     if(f){
       const paths=el("#feature-paths div")
       paths.replaceChildren()
-      let count=0
+      if(f.urls?.length){
+        paths.append(node("strong","URL"))
+        for(const path of f.urls)paths.append(node("code",path))
+      }
+      let count=f.urls?.length||0
       for(const [key,title] of [["client","Client"],["api","API"],["evidence",ui.proof]]){
         if(key==="evidence"&&!f[key].length)continue
         paths.append(node("strong",title))
@@ -225,10 +287,10 @@ const featureNav = (() => {
     container.className="feature-tags"
     for(const code of codes.length?codes:["unclassified"]){
       const known=code==="unclassified"||index.has(code)
-      const name=code==="unclassified"?ui.unclassified:code
+      const name=code==="unclassified"?ui.unclassified:caption(code)
       const badge=interactive&&known?action(name,()=>{el("#detail").close();choose(code)},"feature-tag"):node("span",name)
       badge.className="feature-tag"+(code==="unclassified"?" untagged":"")
-      badge.title=known?caption(code):ui.unknownCode
+      badge.title=known?code:ui.unknownCode
       container.append(badge)
     }
   }
@@ -236,7 +298,7 @@ const featureNav = (() => {
     const wrap=el("#picked-features")
     wrap.replaceChildren()
     if(!picked.size)wrap.append(node("small",ui.unclassified))
-    for(const code of picked)wrap.append(action(code+" ×",()=>{picked.delete(code);showLabels();choices()},"feature-tag"))
+    for(const code of picked)wrap.append(action(caption(code)+" ×",()=>{picked.delete(code);showLabels();choices()},"feature-tag"))
   }
   function choices(){
     const options=el("#label-options")
@@ -254,7 +316,8 @@ const featureNav = (() => {
         showLabels()
       }
       const text=node("span",(f.parent?f.parent+" › ":"")+label(f))
-      if(f.parent)text.append(node("small",[...f.evidence,...f.client,...f.api].join(" · ")))
+      text.title=f.code
+      if(f.parent || f.urls?.length)text.append(node("small",[...(f.urls||[]),...f.evidence,...f.client,...f.api].join(" · ")))
       labelBox.append(input,text)
       options.append(labelBox)
     }
@@ -292,5 +355,5 @@ const featureNav = (() => {
     })
     loadProject(true)
   }
-  return {init,sync,edit,chips,labels:()=>[...picked],refresh:page=>loadProject(true,page)}
+  return {init,sync,edit,chips,setupMenu,labels:()=>[...picked],refresh:page=>loadProject(true,page)}
 })()

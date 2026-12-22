@@ -262,5 +262,12 @@
   "catalogError": "Không tải được danh mục chức năng. Hãy tải lại trang.",
   "chooseFeature": "Chọn chức năng",
   "featureReport": "Báo cáo phân loại toàn dự án (.md)",
-  "indexIssues": "Tệp chưa lập được chỉ mục"
+  "indexIssues": "Tệp chưa lập được chỉ mục",
+  "menuAdd": "Thêm chức năng con",
+  "menuName": "Tên menu",
+  "menuConfirm": "Tôi đã đối chiếu route trên màn hình hoặc trong mã nguồn.",
+  "menuHint": "Dùng đường dẫn tương đối, bỏ tên miền và tham số. Chèn dòng vào danh mục, kiểm tra rồi lưu ghi chú.",
+  "menuInsert": "Chèn vào danh mục",
+  "menuInvalid": "Chọn nhóm, nhập tên và xác nhận đường dẫn dạng /stock/receive.",
+  "menuConflict": "Route đã có trong nhóm hoặc mã quá dài. Hãy kiểm tra danh mục."
 }

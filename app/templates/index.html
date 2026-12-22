@@ -88,6 +88,16 @@
   <div id="label-options"></div></details>
   <small>{{ui.featureHint}}</small>
 </fieldset>
+<fieldset id="menu-entry" class="wide" hidden>
+  <legend>{{ui.menuAdd}}</legend>
+  <label>{{ui.features}}<select id="menu-group"></select></label>
+  <label>{{ui.menuName}}<input id="menu-name" maxlength="160"></label>
+  <label class="wide">Route<input id="menu-route" placeholder="/stock/receive" maxlength="96"></label>
+  <label class="wide menu-check"><input type="checkbox" id="menu-confirm">{{ui.menuConfirm}}</label>
+  <small class="wide">{{ui.menuHint}}</small>
+  <div class="wide" id="menu-error" role="alert"></div>
+  <button type="button" id="insert-menu" class="secondary">{{ui.menuInsert}}</button>
+</fieldset>
 <label class="wide">{{ui.body}}<textarea required rows="6" name="body" maxlength="24000"></textarea></label>
 <label class="wide">{{ui.evidence}}<textarea rows="2" name="evidence" maxlength="2000"></textarea></label>
 <label class="wide">{{ui.files}}<textarea rows="2" name="files"></textarea></label>

@@ -262,5 +262,12 @@
   "catalogError": "Could not load the feature catalog. Reload to try again.",
   "chooseFeature": "Choose features",
   "featureReport": "Project classification report (.md)",
-  "indexIssues": "Files excluded from the index"
+  "indexIssues": "Files excluded from the index",
+  "menuAdd": "Add menu item",
+  "menuName": "Menu name",
+  "menuConfirm": "I verified this route on the screen or in source code.",
+  "menuHint": "Insert the line below, review the catalog, then save the note. Use a relative path without a domain or query string.",
+  "menuInsert": "Insert into catalog",
+  "menuInvalid": "Select a group, enter a name and confirm a path such as /stock/receive.",
+  "menuConflict": "The route is already registered or its code is too long. Check the catalog."
 }

@@ -231,16 +231,18 @@ featureNav.init()
 }
 window.addEventListener("pageshow",e=>{ if(e.persisted)location.reload() })
 
-function openEditor(note={}) {
+function openEditor(note={},menu=false) {
   const project = el("#project").value
   const form = el("#write"), fields = form.elements, error = el("#save-error")
   el("#detail").close()
   el("#editor-title").textContent = (note.hash ? ui.edit : ui.newNote) + " · " + project
   error.hidden=true
   featureNav.edit(note.feature_codes)
+  featureNav.setupMenu(menu)
   fields.module.value=note.module||el("#module-filter").value||"shared"
   fields.kind.value=note.kind || el("#kind").value || "flow"
-  fields.kind.disabled=fields.key.disabled=Boolean(note.hash)
+  fields.kind.disabled=fields.key.disabled=Boolean(note.hash)||menu
+  fields.module.disabled=menu
   for (const k of ["key","title","body","evidence","revision"]) fields[k].value=note[k]||""
   fields.files.value=(note.files||[]).join("\n")
   fields.status.onchange=()=>{
@@ -256,6 +258,7 @@ function openEditor(note={}) {
   fields.kind.onchange()
   form.onsubmit=async event=>{
     event.preventDefault()
+    if(!el("#menu-entry").hidden)return
     const body={feature_codes:featureNav.labels(),files:fields.files.value.split("\n").map(f=>f.trim()).filter(Boolean)}
     for (const k of ["module","kind","key","title","body","status","evidence","revision"]) body[k]=fields[k].value
     const submit=form.querySelector("button[type=submit]")
@@ -273,4 +276,5 @@ function openEditor(note={}) {
   }
   el("#editor").showModal()
   el("#editor .modal-body").scrollTop=0
+  if(menu)el("#menu-name").focus()
 }

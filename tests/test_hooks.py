@@ -211,6 +211,12 @@ def test_user_install_and_events(site, auth_env, tmp_path):
             for _ in range(2):
                 invoke(setup, env)
             invoke([*cmd, "doctor"], env)
+            helper = home / ".config/devmemory/hooks.py"
+            helper.write_text("# older version")
+            assert (
+                "Run install again" in invoke([*cmd, "doctor"], env, check=False).stderr
+            )
+            invoke(setup, env)
             for path in settings.values():
                 assert len(json.loads(path.read_text())["hooks"]["SessionStart"]) == 2
                 assert env["DEVMEMORY_TOKEN"] not in path.read_text()
@@ -357,3 +363,86 @@ def test_hook_benchmark(tmp_path):
         )
     finally:
         s.close()
+
+
+def test_prompt_focus_and_regression_links(site, tmp_path):
+    """IDE attachments and response formatting must not outrank the task."""
+    client, headers = site
+    s = Store(tmp_path)
+    try:
+        for kind, key, title, body in [
+            ("flow", "scan", "Nhập kho bằng QR cho ABC", "Quét tem của kiện hàng."),
+            ("bug", "wrong-total", "ABC tính sai số lượng nhập", "Không cộng hai lần."),
+            ("rule", "labels", "Tem QR", "In tem khi nhập kho."),
+            ("rule", "coupon", "QR coupon", "Redeem code."),
+            ("rule", "other", "Nhập kho bằng Excel", "Xác nhận tên cột."),
+            ("bug", "unrelated", "Nhập đơn hàng", "Tổng giá trị."),
+            (
+                "architecture",
+                "tools",
+                "Terminal và tích hợp tool MCP",
+                "Context cho hook.",
+            ),
+            ("bug", "format", "Liệt kê chính xác mã", "Hiển thị mã."),
+            ("rule", "prefix", "Nhập khoản thu", "Không có phiếu."),
+        ]:
+            s.save(
+                "a",
+                Note(
+                    kind=kind,
+                    key=key,
+                    title=title,
+                    body=body,
+                    evidence="test",
+                    status="fixed" if kind == "bug" else "verified",
+                ),
+            )
+    finally:
+        s.close()
+
+    def call(event, **kwargs):
+        result = client.post(
+            "/hooks",
+            headers=headers,
+            json={
+                "project": "demo",
+                "agent": "claude",
+                "event": event,
+                "session": "f" * 64,
+                "budget": 600,
+                **kwargs,
+            },
+        )
+        result.raise_for_status()
+        return result.json()
+
+    index = call("lookup")
+    question = "Kiểm tra lỗi nhập kho bằng QR."
+    instructions = "\n\nKiểm tra tích hợp MCP. Không gọi tool hoặc terminal.\nLiệt kê chính xác các key trong context."
+    expected = select(question, index)
+    assert "QR" in expected["terms"] and not expected["files"]
+    for prefix in [
+        "",
+        "<ide_opened_file>The user opened stock.js in the IDE</ide_opened_file>\n",
+        "<ide_selection>Invoice /receive client/pay.js</ide_selection>\n",
+        "# Context from my IDE:\n## Active file: stock.js\n## My request for Codex:\n",
+    ]:
+        assert select(prefix + question + instructions, index) == expected
+    ctx = call("prompt", **expected)["context"]
+    assert count(ctx) <= 600
+    assert "flow/scan" in ctx and "bug/wrong-total" in ctx and "rule/labels" in ctx
+    for wrong in [
+        "rule/coupon",
+        "rule/other",
+        "bug/unrelated",
+        "architecture/tools",
+        "bug/format",
+        "rule/prefix",
+        "bug/duplicate",
+    ]:
+        assert wrong not in ctx
+    # An intentional file reference must remain actionable.
+    explicit = select("Kiểm tra stock.js.", index)
+    assert explicit["files"] == ["client/stock.js"]
+    assert "bug/duplicate" in call("prompt", **explicit)["context"]
+    assert "rule/prefix" not in call("prompt", terms=["nhap", "kho"])["context"]

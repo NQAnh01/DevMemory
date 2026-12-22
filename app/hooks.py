@@ -192,6 +192,7 @@ def handle_hook(store, project, account, data):
         bugs_only=edit,
         max_tokens=max(128, data.budget - count(prefix)),
         selected=selected,
+        automatic=data.event == "prompt",
     )
     if not selected:
         return {}

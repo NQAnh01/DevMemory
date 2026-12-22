@@ -144,7 +144,31 @@ def resolve_feature(options, feature):
     return matches[0]
 
 
-def candidates(store, project, task, feature, module, paths, semantic, bugs_only):
+def topic_links(note):
+    """Concrete file, feature and title identifiers shared by a workflow and a bug."""
+    ids = set(re.findall(r"\b[A-Z][A-Z0-9]{2,11}\b", note["title"])) - {
+        "API",
+        "SQL",
+        "PHP",
+        "CSV",
+        "URL",
+        "HTTP",
+    }
+    return set(note["files"]), set(note.get("feature_codes", [])), ids
+
+
+def candidates(
+    store,
+    project,
+    task,
+    feature,
+    module,
+    paths,
+    semantic,
+    bugs_only,
+    *,
+    automatic=False,
+):
     """Bound each candidate source; exact paths work even outside search top-k."""
     kind = "bug" if bugs_only else ""
     extra, args = restrict(store.db, project, feature, module)
@@ -163,7 +187,7 @@ def candidates(store, project, task, feature, module, paths, semantic, bugs_only
             feature=feature,
             module=module,
             min_similarity=0.84,
-            prefer_all=True,
+            prefer_all=not automatic,
         )
         mode = hits["mode"]
         pending = hits["pending"]
@@ -188,6 +212,13 @@ def candidates(store, project, task, feature, module, paths, semantic, bugs_only
         params,
     )
     terms = words(task)
+    acronyms = (
+        {w.lower() for w in task.split() if w.isascii() and w.isupper()}
+        if automatic
+        else set()
+    )
+    primary = []
+    secondary = []
     results = []
     for row in rows:
         note = json.loads(row["payload"])
@@ -197,12 +228,45 @@ def candidates(store, project, task, feature, module, paths, semantic, bugs_only
         if paths and not task and not exact:
             continue
         score = 100 * exact + 18 / (rank + 2)
-        score += 4 * len(terms & words(note["title"] + " " + note["key"]))
+        title_hits = terms & words(note["title"] + " " + note["key"])
+        score += 4 * len(title_hits)
         score += 7 * (note["status"] in ("verified", "fixed"))
         score += 3 * (note["kind"] == "bug")
         score += 4 * (feature in note.get("feature_codes", []))
+        if automatic and terms and not exact:
+            # FTS prefix matches are only candidates. Require whole words in
+            # the note, not incidental prefixes, file names or status metadata.
+            matches = title_hits | (
+                terms & words(note["body"] + " " + note["evidence"])
+            )
+            anchor = bool(matches & acronyms)
+            if not matches:
+                continue
+            score += 10 * len(matches) + 20 * anchor
+            if anchor and len(matches) >= min(2, len(terms)):
+                primary.append((score, note))
+            else:
+                secondary.append((score, note, len(matches), bool(title_hits)))
+            continue
         results.append((score, note))
+    results.extend(primary)
+    # A regression can omit the requested abbreviation while referencing the
+    # same workflow. Require corroboration before including a single-word hit.
+    identifiers = [topic_links(n) for _, n in primary]
+    for score, note, hits, in_title in secondary:
+        enough = hits >= min(2, len(terms))
+        if not primary and enough:
+            results.append((score, note))
+        elif primary and note["kind"] == "bug" and in_title:
+            files, codes, ids = topic_links(note)
+            if enough or any(
+                files & f or codes & c or ids & i for f, c, i in identifiers
+            ):
+                results.append((score, note))
     results.sort(key=lambda item: -item[0])
+    # Automatic prompt context should not promote a weak hit for type diversity.
+    if automatic and terms:
+        return [n for _, n in results], mode, pending
     # Cover several kinds before filling the rest of the pack.
     first, rest = [], []
     kinds = set()
@@ -227,6 +291,7 @@ def build_context(
     semantic=False,
     bugs_only=False,
     selected=None,
+    automatic=False,
 ):
     if not MIN_BUDGET <= max_tokens <= MAX_BUDGET:
         raise ValueError("Invalid token budget")
@@ -247,7 +312,15 @@ def build_context(
         feature = resolve_feature(options, feature)
         info = options.get(feature, {})
         notes, mode, pending = candidates(
-            store, project, task, feature, module, paths, semantic, bugs_only
+            store,
+            project,
+            task,
+            feature,
+            module,
+            paths,
+            semantic,
+            bugs_only,
+            automatic=automatic,
         )
         issues = store.issues[project]
     # Keep encoding and extraction outside the DB lock.

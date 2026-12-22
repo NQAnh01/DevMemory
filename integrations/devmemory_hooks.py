@@ -80,6 +80,11 @@ IGNORE = {
     "chua",
     "nhung",
     "nao",
+    "khong",
+    "vui",
+    "long",
+    "ban",
+    "minh",
 }
 
 
@@ -108,14 +113,53 @@ def fold(s):
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
+def user_text(prompt):
+    """Remove editor attachments before matching paths, features or terms."""
+    prompt = re.split(r"(?im)^#{1,4}\s+My request for Codex:\s*", prompt)[-1]
+    prompt = re.sub(
+        r"(?is)<(ide_opened_file|ide_selection|system-reminder)\b[^>]*>.*?</\1>",
+        " ",
+        prompt,
+    )
+    return prompt.strip()[:16000]
+
+
+def task_terms(prompt, known):
+    """Choose one coherent query before applying the five-word limit."""
+    fallback = []
+    for clause in re.split(r"\n|(?<=[.?!;])\s+", prompt):
+        tokens = re.findall(r"[^\W_]+", clause)
+        hits = {}
+        for token in tokens:
+            key = fold(token)
+            if key not in known or key in IGNORE:
+                continue
+            # Preserve explicit abbreviations, but only from the published vocabulary.
+            acronym = token.isascii() and token.isupper() and 2 <= len(token) <= 8
+            hits.setdefault(key, key.upper() if acronym else key)
+        if not hits:
+            continue
+        if len(hits) == 1:
+            if next(iter(hits.values())).isupper() and not fallback:
+                return list(hits.values())
+            if not fallback:
+                fallback = list(hits.values())
+            continue
+        chosen = sorted(hits, key=lambda k: (not hits[k].isupper(), known[k], -len(k)))[
+            :5
+        ]
+        return [v for k, v in hits.items() if k in chosen]
+    return fallback
+
+
 def select(prompt, index):
     """Never transmit free text. Match only the server's vocabulary."""
-    prompt = prompt[:16000]
+    prompt = user_text(prompt)
     folded = fold(prompt)
-    known = index["terms"]
-    hits = (set(re.findall(r"[^\W_]+", folded)) - IGNORE) & known.keys()
-    terms = sorted(hits, key=lambda k: (known[k], -len(k), k))[:5]
-    paths = set(re.findall(r"(?<![\w/])/?[\w.-]+(?:/[\w.-]+)*", prompt))
+    terms = task_terms(prompt, index["terms"])
+    paths = {
+        s.rstrip(".") for s in re.findall(r"(?<![\w/])/?[\w.-]+(?:/[\w.-]+)*", prompt)
+    }
     refs = index["refs"]
     files = sorted(
         p for p in paths if p in refs and "/" in p and not p.startswith("/")
@@ -522,6 +566,10 @@ def main():
     if args.action == "doctor":
         if not HELPER.is_file() or CONFIG.stat().st_mode & 0o077:
             raise ValueError("Check helper and private config permissions")
+        if HELPER.read_bytes() != Path(__file__).read_bytes():
+            raise ValueError(
+                "Installed hook differs from this version. Run install again."
+            )
         for agent, path in SETTINGS.items():
             obj = json.loads(path.read_text())
             desired = merge(json.loads(json.dumps(obj)), agent, True, cfg["usage"])

@@ -30,6 +30,13 @@
   <details id="feature-paths"><summary>{{icon('developer',16)}}{{ui.sourcePaths}}<span></span>{{icon('down',15)}}</summary><div></div></details>
   <details id="feature-flows"><summary>{{icon('flow',16)}}{{ui.relatedFlows}}<span></span>{{icon('down',15)}}</summary><div></div></details>
 </div>
+<details id="context-usage" hidden>
+  <summary>{{ui.contextUsage}} <small>cl100k_base</small></summary>
+  <dl>{% for key,name in [("calls",ui.contextCalls),("hits",ui.contextHits),("tokens",ui.contextTokens),("average",ui.contextAverage),("clipped",ui.contextClipped),("bugs",ui.contextBugs)] %}
+    <div><dt>{{name}}</dt><dd data-usage="{{key}}"></dd></div>
+  {% endfor %}</dl>
+  <small>{{ui.contextScope}}</small>
+</details>
 <div id="catalog-notice" role="status" hidden></div>
 <div id="results-start"></div>
 <div id="toolbar">

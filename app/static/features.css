@@ -129,3 +129,10 @@ button.feature-tag:hover{background:var(--accent);color:var(--canvas)}
 #menu-error{color:var(--red)}
 #menu-error:empty{display:none}
 #insert-menu{justify-self:start;white-space:normal}
+
+#context-usage{font-size:12px;color:var(--muted);margin:10px 0}
+#context-usage summary{cursor:pointer;justify-content:flex-start;color:var(--accent-ink);font-weight:590}
+#context-usage summary:before{content:"›";display:inline-block;font-size:16px;line-height:1}
+#context-usage[open] summary:before{transform:rotate(90deg)}
+#context-usage dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:9px 0;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+#context-usage dd{font-size:18px;font-weight:650;margin:3px 0;color:var(--text);font-variant-numeric:tabular-nums}

@@ -98,6 +98,7 @@ def entries(body):
         "chức năng": "name",
         "mô tả": "description",
         "bằng chứng": "evidence",
+        "liên quan": "related",
         "frontend": "client",
         "backend": "api",
     }
@@ -222,10 +223,19 @@ def catalog(db, project):
         for key in ("name", "description"):
             value = row.get(key, "")
             item[key] = value if isinstance(value, str) else ""
+        item["related"] = strings(row.get("related"))
         base[code] = item
     for code in duplicates:
         if code not in ROOTS:
             base.pop(code, None)
+    for code, item in base.items():
+        item["related"] = sorted(
+            {
+                other
+                for other in item.get("related", [])
+                if other in base and other != code
+            }
+        )
     return result
 
 

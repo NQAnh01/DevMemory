@@ -184,6 +184,12 @@ class Store:
         CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, note INTEGER REFERENCES notes ON DELETE CASCADE,
           passage TEXT, embedding BLOB);
         CREATE INDEX IF NOT EXISTS by_note ON chunks(note);
+        CREATE TABLE IF NOT EXISTS context_stats(
+          project TEXT PRIMARY KEY, calls INTEGER NOT NULL, hits INTEGER NOT NULL,
+          tokens INTEGER NOT NULL, clipped INTEGER NOT NULL, bugs INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS checkpoints(
+          project TEXT, owner TEXT, done TEXT, next_step TEXT, expires INTEGER,
+          PRIMARY KEY(project,owner));
         CREATE TRIGGER IF NOT EXISTS clear_terms AFTER DELETE ON notes BEGIN
           DELETE FROM terms WHERE rowid=old.id;
         END;
@@ -645,6 +651,8 @@ class Store:
         status=None,
         feature=None,
         module=None,
+        min_similarity=None,
+        prefer_all=False,
     ):
         with self.lock:
             query = query.strip()[:400]
@@ -676,13 +684,22 @@ class Store:
                         ranks[r[0]] = ranks.get(r[0], 0) + 1 / (20 + rank)
 
                 if words:
-                    match = " OR ".join('"' + w + '"*' for w in words)
-                    add(
-                        self.db.execute(
-                            f"SELECT notes.id FROM terms JOIN notes ON notes.id=terms.rowid WHERE {where} AND terms MATCH ? ORDER BY bm25(terms,4,1) LIMIT 50",
-                            (*params, match),
-                        )
+                    terms = ['"' + w + '"*' for w in words]
+                    # Context packs should not fill up with incidental single-word matches.
+                    operators = (
+                        (" AND ", " OR ")
+                        if prefer_all and len(terms) > 1
+                        else (" OR ",)
                     )
+                    for operator in operators:
+                        add(
+                            self.db.execute(
+                                f"SELECT notes.id FROM terms JOIN notes ON notes.id=terms.rowid WHERE {where} AND terms MATCH ? ORDER BY bm25(terms,4,1) LIMIT 50",
+                                (*params, operator.join(terms)),
+                            )
+                        )
+                        if ranks:
+                            break
                 if (
                     semantic
                     and self.encoder.state != "missing"
@@ -702,8 +719,14 @@ class Store:
                             self.db.execute(
                                 f"""SELECT n.id,min(vec_distance_cosine(embedding,?)) d FROM chunks c
                           JOIN notes n ON n.id=c.note WHERE {where} AND embedding IS NOT NULL
-                          GROUP BY n.id ORDER BY d LIMIT 50""",
-                                (vectors[0], *params),
+                          GROUP BY n.id HAVING d <= ? ORDER BY d,n.id LIMIT 50""",
+                                (
+                                    vectors[0],
+                                    *params,
+                                    2.01
+                                    if min_similarity is None
+                                    else 1 - min_similarity,
+                                ),
                             )
                         )
                 ids = sorted(ranks, key=ranks.get, reverse=True)[:limit]

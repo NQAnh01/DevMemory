@@ -200,6 +200,9 @@ const featureNav = (() => {
       report.download=""
       notice.append(report)
     }
+    for(const related of f?.related||[]){
+      notice.append(action(ui.relatedFeatures+" · "+caption(related),()=>choose(related)))
+    }
     const message={missing:ui.catalogMissing,unreadable:ui.catalogUnreadable,ambiguous:ui.catalogConflict}[catalog.state]
     if(message)notice.append(node("span",message))
     if(catalog.skipped)notice.append(node("span",ui.catalogSkipped+" · "+catalog.skipped))
@@ -247,7 +250,7 @@ const featureNav = (() => {
     el("#up-feature").hidden=true
     el("#knowledge-heading h1").textContent=ui.knowledge
     el("#knowledge-heading p").textContent=ui.featureIntro
-    el("#feature-summary").hidden=el("#catalog-notice").hidden=true
+    el("#context-usage").hidden=el("#feature-summary").hidden=el("#catalog-notice").hidden=true
     el("#notes").replaceChildren()
     el("#info").textContent=ui.loading
     el("#new").disabled=true
@@ -257,6 +260,14 @@ const featureNav = (() => {
       const result=await fetchData("/features/"+project)
       if(id!==requestId)return
       catalog=result
+      const usage=el("#context-usage"), metrics=result.context_stats
+      usage.hidden=!metrics
+      if(metrics){
+        metrics.average=Math.round(metrics.tokens/metrics.calls)
+        for(const cell of usage.querySelectorAll("[data-usage]")){
+          cell.textContent=metrics[cell.dataset.usage].toLocaleString(document.documentElement.lang)
+        }
+      }
       selector().replaceChildren(new Option(ui.allFeatures,""),new Option(ui.unclassified,"unclassified"))
       for(const f of children("")){
         for(const row of [f,...children(f.code)]){

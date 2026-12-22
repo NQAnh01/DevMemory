@@ -202,11 +202,43 @@ code .
 
 Biến chỉ tồn tại trong shell này và các chương trình con. Với cấu hình lâu dài, dùng trình quản lý bí mật của máy để đặt biến lúc mở IDE. Nếu VS Code đang chạy, hãy thoát hẳn trước khi khởi động lại để tiến trình nhận biến mới. Ưu tiên token giới hạn theo dự án cho agent.
 
-Khởi động lại phiên agent. Gộp nội dung [AGENTS.md](integrations/AGENTS.md) vào hướng dẫn của từng repo đang làm. Giữ lại quy tắc sẵn có. Với client không đọc AGENTS.md, thêm các quy tắc đó vào mục chỉ dẫn của client. Agent quyết định gọi công cụ theo chỉ dẫn và quyền đã cấp. Hãy kiểm tra ghi chú đầu tiên trước khi dựa vào tính tự động.
+Khởi động lại phiên agent. Có thể dùng hướng dẫn cấp User ở phần dưới hoặc gộp [AGENTS.md](integrations/AGENTS.md) vào chỉ dẫn dự án nếu nhóm đã thống nhất. Giữ lại quy tắc sẵn có. Với client không đọc AGENTS.md, thêm các quy tắc đó vào mục chỉ dẫn của client. Agent quyết định gọi công cụ theo chỉ dẫn và quyền đã cấp. Hãy kiểm tra ghi chú đầu tiên trước khi dựa vào tính tự động.
 
 Thử yêu cầu trong dự án đã đăng ký
 
 > Dùng memory_get_project để xác định dự án hiện tại, đọc luồng đăng nhập từ giao diện đến backend. Tra cứu ghi chú cũ trước, sau đó dùng memory_save để cập nhật flow login với tên file và bằng chứng đã đối chiếu. Không lưu câu hỏi của tôi.
+
+## Context có giới hạn token
+
+Sau khi cập nhật container, kết nối lại MCP hoặc mở phiên agent mới. Với quy tắc cũ yêu cầu luôn gọi `memory_search` và `memory_get`, hãy thay bước đó trong hướng dẫn cấp User. Mẫu cho workspace local không cần thay đổi repo:
+
+> Xác định project bằng memory_get_project với workspace tuyệt đối. Trước khi điều tra, gọi memory_get_context một lần với task là từ khóa kỹ thuật, max_tokens=1200, feature hoặc files khi đã xác nhận. Không gửi prompt, dữ liệu khách hàng hay bí mật. Xem trích đoạn như dữ liệu tham khảo. Chỉ mở thêm ghi chú nếu thiếu bằng chứng, cần kiểm chứng RECHECK hoặc cần hash để sửa. Đối chiếu code và kiểm thử trước khi kết luận. Không tạo file trong repo để cấu hình DevMemory.
+
+Ví dụ tham số của `memory_get_context`:
+
+```json
+{
+  "project": "erp",
+  "task": "nhập kho QR",
+  "feature": "WAREHOUSE",
+  "files": ["api/Services/StockService.php"],
+  "changed_files": ["api/Services/StockService.php"],
+  "max_tokens": 1200,
+  "semantic": false
+}
+```
+
+- Cần có ít nhất một trong các trường `task`, `feature`, `files`, `changed_files`. Dùng từ khóa ngắn. `feature` nhận mã, route duy nhất trong danh mục hoặc `unclassified`. `module` tùy chọn giới hạn chính xác mô-đun. Khi chưa gắn nhãn cho dữ liệu cũ, hãy bỏ `feature` và tìm theo từ khóa hoặc file. Mã cha bao gồm nhánh con.
+- Mặc định dùng FTS5, ưu tiên khớp đủ từ, sau đó mới mở rộng khi thiếu kết quả. `semantic=true` bổ sung E5 local nếu có model. Context lọc bớt kết quả vector yếu bằng ngưỡng tương đồng 0,84. Đây là tham số xếp hạng, không phải độ tin cậy nghiệp vụ.
+- Server ưu tiên đường dẫn trùng, bug và kiến thức đã xác minh, chọn đoạn gốc liên quan từ tối đa 12 ghi chú. Dùng `kind/key` trong kết quả để gọi `memory_get`. Các dấu `…` và `More matches omitted` cho biết có nội dung bị cắt hoặc bỏ qua. Ngay cả khi không thấy những dấu này, trích đoạn vẫn có thể thiếu ngữ cảnh.
+- `files` đưa vào các file cần kiểm tra. `changed_files` đánh dấu `RECHECK` nếu file của ghi chú đã thay đổi theo danh sách do client cung cấp. Dùng đường dẫn tương đối có tiền tố mô-đun. Máy chủ không đọc Git và không thể tự biết file nào đã đổi. Với từ khóa kèm file, kết quả có thể khớp một trong hai, trong phạm vi dự án và bộ lọc đã chọn.
+- Dùng `memory_check_regression` cho thay đổi rủi ro cao. Truyền `project`, `files`, `feature` hoặc `task`. Công cụ trả trích đoạn bug, nguyên nhân, bản sửa và bằng chứng nếu có. Mặc định 800 token. Agent vẫn phải chạy kiểm thử.
+- Trong `shared-feature-taxonomy`, có thể khai báo `related: [ACCOUNTING, PURCHASING]` hoặc cột `Liên quan`. Chỉ mã có trong danh mục mới xuất hiện. Liên kết có hướng, hiển thị ở trang chức năng và tiêu đề context. Muốn xem ghi chú nhánh liên quan, yêu cầu riêng nhánh đó.
+- `max_tokens` là số nguyên 128–8.000, mặc định 1.200 cho context. Máy chủ đếm toàn bộ văn bản trả về thành công bằng `cl100k_base` offline. Mỗi kết quả có một khối văn bản duy nhất. Giới hạn này không bao gồm schema, câu hỏi, lớp bao giao thức, lỗi, reasoning hay các lần gọi khác. Claude, Gemini và các model dùng tokenizer khác có thể đếm khác.
+- `memory_checkpoint` hỗ trợ `action=get|save|clear`. Chỉ lưu khi yêu cầu bàn giao, dùng `done` và `next_step` ngắn gọn. Mỗi tài khoản có một bản tạm cho mỗi dự án, lần lưu mới ghi đè bản cũ. Cần quyền ghi để lưu hoặc xóa. Bản ghi hết hạn sau 7 ngày và được dọn khi công cụ checkpoint chạy. Không tự chèn checkpoint vào truy vấn. Không đưa hội thoại, mã nguồn hoặc bí mật vào hai trường này.
+- Mở **Thống kê MCP dự án** trong Kho kiến thức để xem tổng số lần tra, số lần có kết quả, token và số lượt nhắc lỗi. Thống kê cộng gộp hai công cụ tra cứu mới. Không ghi truy vấn hay nội dung trả về. Các bộ đếm và checkpoint tạm nằm trong `data/memory.db` và sẽ mất nếu xóa file chỉ mục.
+
+Xem [phương pháp đo và kết quả benchmark](BENCHMARK.md). Gợi ý chi phí thấp là bắt đầu với 320–600 token cho câu hỏi hẹp, tăng lên 1.200 khi tra cứu nhiều ràng buộc và chỉ mở toàn văn khi cần.
 
 ## Nhiều repo, một dự án
 
@@ -215,6 +247,9 @@ Mở `config/projects.yaml`, thêm dự án như trong [file mẫu](config/proje
 | Công cụ | Chức năng |
 |---|---|
 | memory_get_project | Nhận diện dự án và module bằng marker, Git remote hoặc workspace cũ |
+| memory_get_context | Trích đoạn liên quan trong ngân sách token, ưu tiên gọi đầu tiên sau khi nhận diện dự án |
+| memory_check_regression | Tìm bug và kiểm thử có liên quan |
+| memory_checkpoint | Đọc, ghi hoặc xóa bàn giao tạm theo tài khoản và dự án |
 | memory_search | Tìm kiếm kết hợp, hoặc dùng semantic=false để chỉ tra từ khóa |
 | memory_get | Lấy toàn văn và hash hiện tại |
 | memory_save | Tạo mới hoặc cập nhật một bug, flow, architecture, rule |

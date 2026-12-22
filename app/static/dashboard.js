@@ -34,6 +34,10 @@ function pagination(data) {
 }
 function showDetail(info,canWrite,manage) {
   el("#detail-title").textContent=info.title
+  const meta=el("#detail-features")
+  const badges=node("div","")
+  featureNav.chips(badges,info.feature_codes||[],true)
+  meta.replaceChildren(node("strong",ui.features),badges,node("small",info.module+" · "+info.key+" · "+states[info.status]))
   el("#note-body").textContent=info.body
   for (const [key,value] of [["proof",info.evidence],["files",info.files.join("\n")],["revision",info.revision]]) {
     const field=el("#note-"+key)
@@ -108,6 +112,7 @@ async function exportMarkdown() {
 }
 async function search(page=1) {
   clearTimeout(timer)
+  featureNav.sync()
   const query=el("#q").value.trim()
   const words=fold(query).match(/[\p{L}\p{N}]+/gu)||[]
   const top=el("#toolbar").getBoundingClientRect().top
@@ -117,6 +122,7 @@ async function search(page=1) {
   updateExport(null)
   const filters={
     project,query,kind:el("#kind").value||null,
+    feature:el("#feature-filter").value||null,module:el("#module-filter").value||null,
     status:el("#status-filter").value||null,semantic:el("#semantic").checked
   }
   const manage=el("#project").selectedOptions[0].dataset.manage==="1"
@@ -137,7 +143,9 @@ async function search(page=1) {
     for (const [field,title] of Object.entries(kinds)){
       const card=el("#stat-"+field)
       card.querySelector("b").textContent=data.counts[field]||0
-      if(field==="bug") card.querySelector("small").textContent=data.open+" "+ui.openCount
+      const breakdown=Object.entries(data.by_status[field]).map(([key,n])=>n+" "+states[key]).join(" · ")
+      card.querySelector("small").textContent=breakdown
+      card.title=breakdown
       card.setAttribute("aria-pressed",el("#kind").value===field)
     }
     const status={recent:ui.recent,hybrid:ui.hybrid,keyword:ui.keyword}
@@ -146,7 +154,10 @@ async function search(page=1) {
     el("#info").textContent=status[data.mode]+" · "+range+data.total+" "+(data.total===1?ui.oneNote:ui.manyNotes)+
       (data.pending?" · "+ui.pending+" · "+data.pending:"")+
       (data.issues.length? " · "+ui.review+" · "+data.issues.join(", "):"")
-    if (!data.items.length) notes.append(node("p",ui.noNotes))
+    if (!data.items.length) {
+      const empty=filters.feature && !query && !filters.kind && !filters.module
+      notes.append(node("p",empty?(filters.feature==="unclassified"?ui.emptyUnclassified:ui.emptyFeature):ui.noNotes))
+    }
     for(const n of data.items){
       const row=node("button","")
       const glyph=el("#stat-"+n.kind+" .tile").cloneNode(true)
@@ -160,7 +171,10 @@ async function search(page=1) {
       const title=marked("strong",n.title,words)
       const preview=marked("span",n.excerpt,words)
       title.title=n.title
-      main.append(title,preview)
+      const badges=node("span","")
+      featureNav.chips(badges,n.feature_codes||[])
+      if(filters.feature==="unclassified")badges.append(node("small",n.key))
+      main.append(title,preview,badges)
       row.append(glyph,main,node("small",n.module||"shared"),meta)
       row.setAttribute("aria-label",[kinds[n.kind],n.title,n.module,states[n.status]].join(" · "))
       row.onclick=async()=>{
@@ -182,14 +196,14 @@ async function search(page=1) {
     if(seq===id) notes.removeAttribute("aria-busy")
   }
 }
-function changeKind(kind) {
+function changeKind(kind,status=null,page=1) {
   el("#kind").value = kind
   const filter = el("#status-filter")
   const choices = statuses[kind] || []
   filter.replaceChildren(filter.options[0], ...choices.map(v=>new Option(states[v],v)))
-  filter.value = ""
+  filter.value = choices.includes(status)?status:""
   filter.hidden = filter.disabled = !choices.length
-  return search()
+  return search(page)
 }
 
 if(el("#search")){
@@ -210,11 +224,10 @@ el("#q").oninput=()=>{
   timer=setTimeout(()=>search(),el("#q").value ? 350 : 0)
 }
 el("#search").onsubmit=e=>{e.preventDefault();search()}
-el("#project").onchange=()=>{history.replaceState(null,"","/?project="+el("#project").value);el("#q").value=""; search()}
 el("#kind").onchange=()=>changeKind(el("#kind").value)
 el("#status-filter").onchange=()=>search()
 el("#semantic").onchange=()=>search()
-changeKind(el("#kind").value)
+featureNav.init()
 }
 window.addEventListener("pageshow",e=>{ if(e.persisted)location.reload() })
 
@@ -224,7 +237,8 @@ function openEditor(note={}) {
   el("#detail").close()
   el("#editor-title").textContent = (note.hash ? ui.edit : ui.newNote) + " · " + project
   error.hidden=true
-  fields.module.value=note.module||"shared"
+  featureNav.edit(note.feature_codes)
+  fields.module.value=note.module||el("#module-filter").value||"shared"
   fields.kind.value=note.kind || el("#kind").value || "flow"
   fields.kind.disabled=fields.key.disabled=Boolean(note.hash)
   for (const k of ["key","title","body","evidence","revision"]) fields[k].value=note[k]||""
@@ -242,7 +256,7 @@ function openEditor(note={}) {
   fields.kind.onchange()
   form.onsubmit=async event=>{
     event.preventDefault()
-    const body={files:fields.files.value.split("\n").map(f=>f.trim()).filter(Boolean)}
+    const body={feature_codes:featureNav.labels(),files:fields.files.value.split("\n").map(f=>f.trim()).filter(Boolean)}
     for (const k of ["module","kind","key","title","body","status","evidence","revision"]) body[k]=fields[k].value
     const submit=form.querySelector("button[type=submit]")
     submit.disabled=true
@@ -250,11 +264,8 @@ function openEditor(note={}) {
       await fetchData("/notes",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({project,note:body,expected_hash:note.hash||""})})
       el("#editor").close()
-      if(note.hash) await search(currentPage)
-      else {
-        el("#q").value=""
-        await changeKind("")
-      }
+      if(!note.hash) el("#q").value=""
+      await featureNav.refresh(note.hash?currentPage:1)
     } catch(e) {
       error.textContent=e.message
       error.hidden=false

@@ -34,6 +34,11 @@ def markdown_report(ui, project, kind, status, total, rows):
                 f"{ui['moduleLabel']} `{data.get('module', 'shared')}` · {_label(row['updated'])}"
             ),
             f"**{ui['noteKey']}** `{row['key']}`",
+            f"**{ui['features']}** "
+            + (
+                ", ".join(f"`{c}`" for c in data.get("feature_codes", []))
+                or ui["unclassified"]
+            ),
             data["body"],
         ]
         if data.get("evidence"):

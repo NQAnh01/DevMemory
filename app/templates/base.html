@@ -22,6 +22,7 @@
   <nav aria-label="{{ui.navigation}}">
     <small>{{ui.workspace}}</small>
     {{link('home',ui.knowledge)}}
+    {% block feature_tree %}{% endblock %}
     {% if account.root %}{{link('projects',ui.projects)}}{% endif %}
     {% if manages %}{{link('members',ui.members)}}{% endif %}
     <small>{{ui.settings}}</small>

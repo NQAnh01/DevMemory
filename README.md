@@ -18,9 +18,42 @@ Dùng phím mũi tên để di chuyển trong danh sách, Enter để chọn và
 - Danh sách web hiển thị 40 ghi chú mỗi trang. Dùng mũi tên cạnh số trang trên thanh lọc hoặc ở cuối danh sách. Đổi từ khóa hoặc bộ lọc sẽ quay về trang đầu.
 - Trên web, kết quả phải chứa đủ các từ khóa, không phân biệt hoa thường và dấu tiếng Việt. Từ cuối có ít nhất ba chữ cái có thể khớp phần đầu của từ dài hơn. Mã ngắn và số như QR, 123 cần khớp trọn từ. **Xếp hạng bằng E5** ưu tiên kết quả gần nghĩa trong nhóm đã khớp khi chỉ mục sẵn sàng. Tìm kiếm qua MCP vẫn có thể tìm theo ý nghĩa mà không cần trùng mọi từ.
 
+### Duyệt theo chức năng
+
+Ở **Kho kiến thức**, mở mũi tên bên cạnh mã chức năng để chọn nhánh con hoặc loại ghi chú. Chọn tên để xem mô tả, đường dẫn client/API và các luồng liên quan. Đường dẫn lấy từ danh mục và trường `files` của những ghi chú đã được gắn nhãn. Thẻ thống kê đếm theo chức năng và mô-đun trước khi lọc loại, trạng thái hoặc từ khóa. Một ghi chú có nhiều nhãn trong cùng nhánh chỉ được tính một lần. **Tìm xuyên chức năng** bỏ giới hạn nhánh và giữ các điều kiện khác. **Xóa bộ lọc** trở về toàn bộ dự án.
+
+Trong **Ghi chú mới** hoặc **Sửa**, chọn một hay nhiều nhãn đã xác nhận. Chọn nhãn trong trang chi tiết để chuyển đến chức năng tương ứng. Không chắc chắn thì để trống. **Chưa phân loại → Báo cáo phân loại toàn dự án (.md)** liệt kê key, mô-đun, loại và trạng thái của ghi chú thiếu nhãn hoặc mang mã ngoài danh mục, kèm danh sách tệp lỗi nếu có. Báo cáo dùng tất cả các trang, bỏ qua bộ lọc và không chứa nội dung ghi chú. Tài khoản cần có quyền đọc dự án.
+
+#### Danh mục shared-feature-taxonomy
+
+Mỗi dự án dùng một ghi chú có key `shared-feature-taxonomy`, mô-đun `shared`. Nếu đã có ghi chú, giữ nguyên nội dung và bổ sung một bảng Markdown hoặc khối YAML/JSON có cấu trúc khi cần. Ví dụ minh họa dưới đây dùng dữ liệu giả. Chỉ khai báo mã con thật sau khi đối chiếu mã nguồn.
+
+```yaml
+features:
+  - code: WAREHOUSE
+    description: Theo dõi nhập và xuất hàng.
+    client: [client/views/stock]
+    api: [api/routes/stock.php]
+  - code: STOCK-IN
+    parent: WAREHOUSE
+    name: Nhập hàng
+    description: Ghi nhận hàng về kho.
+    evidence: ["POST /stock/receive", "InventoryController::receive"]
+    client: [client/views/stock/receive.js]
+    api: [api/Services/StockService.php]
+```
+
+Bảng tương đương dùng các cột `Code | Parent | Name | Description | Client | API | Evidence`. Có thể dùng nhiều đường dẫn ngăn cách bằng dấu phẩy. Mã cấp cao gồm AUTH-COMMON, MARKETING, SPECIALIZE, PURCHASING, PLANNING, MANUFACTURE-MPC, WAREHOUSE, PRODUCT-STORAGE, ACCOUNTING, DMS, SUMMARY-QA, HR và INTEGRATION. Khi thiếu danh mục hoặc không đọc được cấu trúc, giao diện cảnh báo và chỉ cung cấp các mã cấp cao. Mã con cần có cha hợp lệ, mã duy nhất và tham chiếu cụ thể đến route, controller, service, model hoặc JavaScript. DevMemory kiểm tra định dạng tham chiếu. Người duyệt chịu trách nhiệm xác nhận bằng chứng trong repo. Máy chủ không quét mã nguồn.
+
+Trường YAML `feature_codes: [WAREHOUSE, ACCOUNTING]` nằm ở đầu mỗi file Markdown. Trường này là tùy chọn. Không tự gán nhãn từ tên file, key hoặc nội dung. Ghi chú cũ được đọc ngay, không cần chuyển đổi hàng loạt. Khi chỉ sửa nhãn, ứng dụng giữ nguyên nội dung, thời điểm cập nhật, trạng thái và các trường khác. Quyền sửa ghi chú `verified` vẫn dành cho quản trị viên.
+
+- `GET /features/{project}` trả danh mục và số lượng. `GET /features/{project}/review.md` tải báo cáo.
+- `POST /search`, `POST /export` và MCP `memory_search` nhận `feature` (mã, `unclassified` hoặc bỏ trống) cùng `module`. Tìm theo mã cha bao gồm nhánh con.
+- `POST /notes` và MCP `memory_save` nhận `note.feature_codes`. Khi cập nhật, gửi `expected_hash` mới nhất. Bỏ trường nhãn để giữ nhãn cũ, dùng `[]` để xóa toàn bộ nhãn.
+
 ### Xuất ghi chú ra Markdown
 
-Trong **Kho kiến thức**, chọn dự án, loại, trạng thái và nhập từ khóa nếu cần. Nhấn **Xuất MD** (EN **Export MD**) để tải một tệp UTF-8 chứa toàn bộ kết quả trên mọi trang. Số trên nút là tổng số ghi chú khớp khi tìm kiếm. Bỏ các bộ lọc để xuất toàn bộ dự án. Nút tạm khóa khi đang tìm hoặc khi không có kết quả.
+Trong **Kho kiến thức**, chọn dự án, chức năng, mô-đun, loại, trạng thái và nhập từ khóa nếu cần. Nhấn **Xuất MD** (EN **Export MD**) để tải một tệp UTF-8 chứa toàn bộ kết quả trên mọi trang. Số trên nút là tổng số ghi chú khớp khi tìm kiếm. Bỏ các bộ lọc để xuất toàn bộ dự án. Nút tạm khóa khi đang tìm hoặc khi không có kết quả.
 
 Mọi tài khoản có quyền đọc dự án đều có thể xuất. Tệp gồm nội dung đầy đủ, mã ghi chú, trạng thái, mô-đun, thời gian cập nhật và các bằng chứng, đường dẫn, commit nếu có. Chỉ nhãn được dịch theo ngôn ngữ giao diện. Dữ liệu được đọc lại lúc nhấn nút. Hãy giữ tệp tải xuống ở nơi riêng tư.
 

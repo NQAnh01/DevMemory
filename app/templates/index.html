@@ -1,9 +1,22 @@
 {% extends "base.html" %}
 {% block title %}{{ui.knowledge}} · DevMemory{% endblock %}
-{% block head %}<script defer src="/static/dashboard.js"></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/features.css">
+<script defer src="/static/features.js"></script>
+<script defer src="/static/dashboard.js"></script>{% endblock %}
+{% block feature_tree %}
+{% if projects %}
+<section id="feature-nav" aria-label="{{ui.treeHint}}">
+  <small>{{ui.features}}</small>
+  <label class="search">{{icon('search',15)}}<input type="search" id="tree-search" aria-label="{{ui.featureFind}}" placeholder="{{ui.featureFind}}"></label>
+  <div id="feature-tree"></div>
+</section>
+{% endif %}
+{% endblock %}
 {% block status %}<small id="engine">{{ {'active':ui.running,'missing':ui.missing,'sleeping':ui.sleeping,'error':ui.modelError}.get(encoder,'') }}</small>{% endblock %}
 {% block content %}
-<div class="heading"><div><h1>{{ui.knowledge}}</h1><p>{{ui.knowledgeHint}}</p></div>
+<div class="heading" id="knowledge-heading"><div>
+<button id="up-feature" class="text-link" hidden>{{icon('next',14)}}<span></span></button>
+<h1>{{ui.knowledge}}</h1><p>{{ui.featureIntro}}</p></div>
 {% if projects %}<div class="actions"><select id="project" aria-label="{{ui.project}}">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><button id="new" hidden>{{icon('plus')}}{{ui.newNote}}</button></div>{% endif %}</div>
 {% if projects %}
 {% macro pager() %}
@@ -13,12 +26,23 @@
   <button type="button" class="secondary next" aria-label="{{ui.nextPage}}" title="{{ui.nextPage}}">{{icon('next',16)}}</button>
 </div>
 {% endmacro %}
+<div id="feature-summary" hidden>
+  <details id="feature-paths"><summary>{{icon('developer',16)}}{{ui.sourcePaths}}<span></span>{{icon('down',15)}}</summary><div></div></details>
+  <details id="feature-flows"><summary>{{icon('flow',16)}}{{ui.relatedFlows}}<span></span>{{icon('down',15)}}</summary><div></div></details>
+</div>
+<div id="catalog-notice" role="status" hidden></div>
 <div id="results-start"></div>
 <div id="toolbar">
-<div id="stats">
-{% for field,title in [('flow',ui.flow),('bug',ui.bug),('architecture',ui.architecture),('rule',ui.rule)] %}
-<button class="panel stat" id="stat-{{field}}" data-kind="{{field}}" aria-pressed="false"><span class="tile {{field}}">{{icon(field,20)}}</span><span>{{title}}<b>–</b></span>{% if field=='bug' %}<small></small>{% endif %}</button>
+<div id="stats" title="{{ui.scopeHint}}">
+{% for field,title in [('flow',ui.flow),('rule',ui.rule),('bug',ui.bug),('architecture',ui.architecture)] %}
+<button class="panel stat" id="stat-{{field}}" data-kind="{{field}}" aria-pressed="false"><span class="tile {{field}}">{{icon(field,20)}}</span><span>{{title}}<b>–</b></span><small></small></button>
 {% endfor %}
+</div>
+<div id="scope-row">
+<select id="feature-filter" aria-label="{{ui.featureFilter}}"><option value="">{{ui.allFeatures}}</option></select>
+<select id="module-filter" aria-label="{{ui.moduleLabel}}"><option value="">{{ui.allModules}}</option></select>
+<button type="button" id="global-search" class="text-link" hidden>{{icon('search',15)}}{{ui.allSearch}}</button>
+<button type="button" class="text-link" id="clear-scope" hidden>{{ui.clearFilters}}</button>
 </div>
 <form id="search"><label class="search">{{icon('search')}}<input type="search" maxlength="400" aria-label="{{ui.search}}" placeholder="{{ui.searchHint}}" id="q" autocomplete="off"></label>
 <select id="kind" data-statuses='{{statuses|tojson}}' aria-label="{{ui.noteType}}"><option value="">{{ui.allTypes}}</option><option value="bug">{{ui.bugSingle}}</option><option value="flow">{{ui.flowSingle}}</option><option value="architecture">{{ui.architecture}}</option><option value="rule">{{ui.ruleSingle}}</option></select>
@@ -41,6 +65,7 @@
 <button id="edit" class="secondary">{{icon('edit',16)}}{{ui.edit}}</button>
 <button id="close" class="plain" aria-label="{{ui.close}}" autofocus>{{icon('close')}}</button></div>
 <div class="modal-body" tabindex="0">
+  <div id="detail-features"></div>
   <pre id="note-body"></pre>
   <section><h3>{{ui.proof}}</h3><pre id="note-proof"></pre></section>
   <section><h3>{{ui.relatedFiles}}</h3><pre id="note-files"></pre></section>
@@ -55,6 +80,14 @@
 <label class="wide">{{ui.moduleLabel}}<input name="module" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="api, client, shared"></label>
 <label class="wide">{{ui.key}}<input required name="key" maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="stock-out"></label>
 <label class="wide">{{ui.title}}<input required name="title" maxlength="160"></label>
+<fieldset id="feature-picker" class="wide">
+  <legend>{{ui.featureLabels}}</legend>
+  <div id="picked-features"></div>
+  <details><summary>{{icon("plus",15)}}{{ui.chooseFeature}}{{icon("down",16)}}</summary>
+  <label class="search">{{icon("search",15)}}<input id="label-search" type="search" aria-label="{{ui.featureFind}}" placeholder="{{ui.featureFind}}"></label>
+  <div id="label-options"></div></details>
+  <small>{{ui.featureHint}}</small>
+</fieldset>
 <label class="wide">{{ui.body}}<textarea required rows="6" name="body" maxlength="24000"></textarea></label>
 <label class="wide">{{ui.evidence}}<textarea rows="2" name="evidence" maxlength="2000"></textarea></label>
 <label class="wide">{{ui.files}}<textarea rows="2" name="files"></textarea></label>

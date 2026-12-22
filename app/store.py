@@ -11,13 +11,14 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Literal
+from typing import Annotated, Literal
 
 import sqlite_vec
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .embedding import Encoder
+from .features import CODE, InvalidFeature, catalog, overview, restrict
 
 PAGE_SIZE = 40
 
@@ -58,6 +59,9 @@ def clean(text):
 class Note(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     module: str = Field(default="shared", pattern=SLUG)
+    feature_codes: list[Annotated[str, Field(pattern=CODE)]] = Field(
+        default_factory=list, max_length=64
+    )
     kind: Kind
     key: str = Field(pattern=SLUG)
     title: str = Field(min_length=1, max_length=160)
@@ -73,6 +77,8 @@ class Note(BaseModel):
 
     @model_validator(mode="after")
     def check(self):
+        if len(set(self.feature_codes)) != len(self.feature_codes):
+            raise ValueError("Duplicate feature labels")
         if self.status not in STATUSES[self.kind]:
             raise ValueError("Bug dùng open/fixed. Ghi chú khác dùng verified/draft.")
         if self.status in ("fixed", "verified") and not self.evidence:
@@ -99,6 +105,39 @@ class Note(BaseModel):
             + self.body
             + "\n"
         )
+
+
+def relabel(text, codes):
+    """Change just the YAML value, retaining body bytes, dates and comments."""
+    newline = "\r\n" if text.startswith("---\r\n") else "\n"
+    start = 3 + len(newline)
+    end = text.index(newline + "---" + newline, start)
+    front = text[start:end]
+    value = json.dumps(codes)
+    for key, node in yaml.compose(front, Loader=yaml.SafeLoader).value:
+        if key.value == "feature_codes":
+            a, b = node.start_mark.index, node.end_mark.index
+            if not node.start_mark.column:
+                value = "  " + value
+            # Replace the value itself and retain trailing comments and whitespace.
+            if (
+                isinstance(node, yaml.SequenceNode)
+                and not node.flow_style
+                and node.value
+            ):
+                b = node.value[-1].end_mark.index
+            updated = front[:a] + value + front[b:]
+            break
+    else:
+        updated = front + newline + "feature_codes: " + value
+    try:
+        expected = yaml.safe_load(front)
+        expected["feature_codes"] = codes
+        if yaml.safe_load(updated) != expected:
+            raise ValueError("Cannot preserve note metadata")
+    except yaml.YAMLError as exc:
+        raise ValueError("Cannot preserve note metadata") from exc
+    return text[:start] + updated + text[end:]
 
 
 def projects(root):
@@ -191,20 +230,38 @@ class Store:
             file = folder / (note.key + ".md")
             if file.is_symlink():
                 raise ValueError("Không ghi đè liên kết.")
-            old = self.read_file(file)[1] if file.exists() else ""
+            original, old = self.read_file(file) if file.exists() else ("", "")
             if old != expected_hash:
                 raise ValueError(
                     "Ghi chú đã thay đổi hoặc tồn tại. Đọc lại trước khi cập nhật."
                 )
+            previous = self.get(project, note.kind, note.key) if old else {}
             if not can_verify and (
-                note.status == "verified"
-                or (
-                    old
-                    and self.get(project, note.kind, note.key)["status"] == "verified"
-                )
+                note.status == "verified" or previous.get("status") == "verified"
             ):
                 raise PermissionError("Chỉ quản trị viên được sửa ghi chú đã xác minh.")
-            raw = note.render()
+            labels = previous.get("feature_codes", [])
+            if old and "feature_codes" not in note.model_fields_set:
+                note = note.model_copy(update={"feature_codes": labels})
+            elif old and all(
+                previous.get(k) == getattr(note, k)
+                for k in note.model_fields_set - {"feature_codes"}
+            ):
+                # Clients may send only required fields when adding labels.
+                keep = {k: previous[k] for k in Note.model_fields if k in previous}
+                note = Note(**{**keep, "feature_codes": note.feature_codes})
+            if added := set(note.feature_codes) - set(labels):
+                self.sync(project)
+                if not added.issubset(catalog(self.db, project)["features"]):
+                    raise InvalidFeature("Unknown feature or unsupported subfeature")
+            # Label-only changes retain the original body, update date and YAML.
+            unchanged = old and all(
+                previous.get(k) == v
+                for k, v in note.model_dump(exclude={"feature_codes"}).items()
+            )
+            if unchanged and labels == note.feature_codes:
+                return {"path": str(file.relative_to(self.vault)), "hash": old}
+            raw = relabel(original, note.feature_codes) if unchanged else note.render()
             with tempfile.NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=folder, delete=False
             ) as tmp:
@@ -270,6 +327,26 @@ class Store:
                                 "DELETE FROM notes WHERE id=?", (old["id"],)
                             )
                         continue
+                    if old and not force:
+                        # Labels do not affect lexical terms or E5 passages. Keep
+                        # the row ID, ranking and embeddings for metadata edits.
+                        prior = self.db.execute(
+                            "SELECT payload FROM notes WHERE id=?", (old["id"],)
+                        ).fetchone()
+                        fields = json.loads(prior["payload"])
+                        fields.pop("feature_codes", None)
+                        if fields == note.model_dump(exclude={"feature_codes"}):
+                            self.db.execute(
+                                "UPDATE notes SET updated=?,hash=?,stamp=?,payload=? WHERE id=?",
+                                (
+                                    updated,
+                                    digest,
+                                    stamp,
+                                    note.model_dump_json(),
+                                    old["id"],
+                                ),
+                            )
+                            continue
                     if old:
                         self.db.execute("DELETE FROM notes WHERE id=?", (old["id"],))
                     row = self.db.execute(
@@ -320,7 +397,7 @@ class Store:
             if not r:
                 raise ValueError("Không tìm thấy ghi chú hợp lệ.")
             return dict(
-                {"module": "shared", **json.loads(r["payload"])},
+                {"module": "shared", "feature_codes": [], **json.loads(r["payload"])},
                 hash=r["hash"],
                 updated=r["updated"],
             )
@@ -349,13 +426,49 @@ class Store:
                 (project,),
             ).fetchone()[0]
 
-    def _dashboard_query(self, project, query, kind, status, semantic, *, index_budget):
+    def feature_overview(self, project):
+        with self.lock:
+            self.sync(project)
+            return overview(self.db, project)
+
+    def scope_counts(self, project, feature, module):
+        extra, args = restrict(self.db, project, feature, module)
+        by_status = {
+            kind: {s: 0 for s in statuses} for kind, statuses in STATUSES.items()
+        }
+        for k, s, count in self.db.execute(
+            "SELECT kind,status,count(*) FROM notes WHERE project=?"
+            + extra
+            + " GROUP BY kind,status",
+            (project, *args),
+        ):
+            by_status[k][s] = count
+        return {
+            k: sum(values.values())
+            for k, values in by_status.items()
+            if any(values.values())
+        }, by_status
+
+    def _dashboard_query(
+        self,
+        project,
+        query,
+        kind,
+        status,
+        semantic,
+        *,
+        index_budget,
+        feature=None,
+        module=None,
+    ):
         """Build the same filtered, ordered result set for display and download under the store lock."""
         self.sync(project)
         query = unicodedata.normalize("NFC", query.strip())
         source = "notes n"
         filters = ["n.project=?"]
-        params = [project]
+        extra, args = restrict(self.db, project, feature, module)
+        filters[0] += extra
+        params = [project, *args]
         if kind:
             filters.append("n.kind=?")
             params.append(kind)
@@ -400,10 +513,19 @@ class Store:
                   {scope} ORDER BY {order}"""
         return sql, params, total, words, mode, pending
 
-    def export_rows(self, project, query, kind, status, semantic):
+    def export_rows(
+        self, project, query, kind, status, semantic, *, feature=None, module=None
+    ):
         with self.lock:
             sql, params, total, _, mode, _ = self._dashboard_query(
-                project, query, kind, status, semantic, index_budget=0
+                project,
+                query,
+                kind,
+                status,
+                semantic,
+                index_budget=0,
+                feature=feature,
+                module=module,
             )
             if not total:
                 return 0, iter(())
@@ -428,7 +550,18 @@ class Store:
 
         return total, rows()
 
-    def search_page(self, project, query, kind, semantic, *, page, status=None):
+    def search_page(
+        self,
+        project,
+        query,
+        kind,
+        semantic,
+        *,
+        page,
+        status=None,
+        feature=None,
+        module=None,
+    ):
         """Dashboard search. Only matching notes enter the ranking and page count."""
         with self.lock:
             sql, params, total, words, mode, pending = self._dashboard_query(
@@ -438,6 +571,8 @@ class Store:
                 status,
                 semantic,
                 index_budget=16 if page == 1 else 0,
+                feature=feature,
+                module=module,
             )
             pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
             page = min(page, pages)
@@ -462,6 +597,7 @@ class Store:
         item = dict(row)
         payload = json.loads(item.pop("payload"))
         item["module"] = payload.get("module", "shared")
+        item["feature_codes"] = payload.get("feature_codes", [])
         item["excerpt"] = payload["body"][:210]
         if words:
             # Show why the note matched, even for hits deep in a note or in a path.
@@ -499,13 +635,24 @@ class Store:
         return item
 
     def search(
-        self, project, query="", kind="", semantic=True, limit=10, *, status=None
+        self,
+        project,
+        query="",
+        kind="",
+        semantic=True,
+        limit=10,
+        *,
+        status=None,
+        feature=None,
+        module=None,
     ):
         with self.lock:
             query = query.strip()[:400]
             self.sync(project)
             params = (project, kind, kind)
-            where = "project=? AND (?='' OR kind=?)"
+            extra, args = restrict(self.db, project, feature, module)
+            params += args
+            where = "project=? AND (?='' OR kind=?)" + extra
             if status is not None:
                 where += " AND status=?"
                 params += (status,)

@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import LOCAL_HOSTS, SESSION_SECONDS, Auth, TooManyAttempts, read_settings
 from .export import markdown_report
+from .features import InvalidFeature, review_markdown
 from .i18n import template_context, translate
 from .store import STATUSES, Kind, Note, Status, Store, slug
 from .team import Marker, Team
@@ -55,6 +56,8 @@ class Search(BaseModel):
     project: str
     query: str = Field("", max_length=400)
     page: int = Field(1, ge=1)
+    feature: str | None = Field(None, max_length=96)
+    module: str | None = Field(None, max_length=64)
     kind: Kind | None = None
     status: Status | None = None
     semantic: bool = True
@@ -348,6 +351,27 @@ def create_app(root=Path(".")):
             },
         )
 
+    @app.get("/features/{project}")
+    def features(project: str, request: Request):
+        return store.feature_overview(web_project(request, project))
+
+    @app.get("/features/{project}/review.md")
+    def review_features(project: str, request: Request):
+        key = web_project(request, project)
+        with store.lock:
+            issues = store.sync(key)
+            body = review_markdown(
+                store.db, key, project, issues, template_context(request)["ui"]
+            )
+        return Response(
+            body,
+            media_type="text/markdown",
+            headers={
+                "Content-Disposition": f'attachment; filename="{project}-feature-review.md"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     @app.post("/search")
     def search(data: Search, request: Request):
         data.project = web_project(request, data.project)
@@ -359,17 +383,13 @@ def create_app(root=Path(".")):
                 data.semantic,
                 page=data.page,
                 status=data.status,
+                feature=data.feature,
+                module=data.module,
             )
-            result["counts"] = dict(
-                store.db.execute(
-                    "SELECT kind,count(*) FROM notes WHERE project=? GROUP BY kind",
-                    (data.project,),
-                )
+            result["counts"], result["by_status"] = store.scope_counts(
+                data.project, data.feature, data.module
             )
-            result["open"] = store.db.execute(
-                "SELECT count(*) FROM notes WHERE project=? AND status='open'",
-                (data.project,),
-            ).fetchone()[0]
+            result["open"] = result["by_status"]["bug"]["open"]
             return result
 
     @app.post("/export")
@@ -377,7 +397,13 @@ def create_app(root=Path(".")):
         project = web_project(request, data.project)
         public_id = team.public(project)
         total, rows = store.export_rows(
-            project, data.query, data.kind, data.status, data.semantic
+            project,
+            data.query,
+            data.kind,
+            data.status,
+            data.semantic,
+            feature=data.feature,
+            module=data.module,
         )
         if not total:
             return Response(status_code=204)
@@ -413,6 +439,8 @@ def create_app(root=Path(".")):
             )
         except PermissionError:
             raise HTTPException(403) from None
+        except InvalidFeature as exc:
+            raise HTTPException(422, str(exc)) from None
         except (ValueError, FileExistsError):
             raise HTTPException(
                 409,
@@ -438,12 +466,25 @@ def create_app(root=Path(".")):
 
     @mcp.tool()
     async def memory_search(
-        project: str, query: str, kind: Kind | None = None, semantic: bool = True
+        project: str,
+        query: str,
+        kind: Kind | None = None,
+        semantic: bool = True,
+        feature: str | None = None,
+        module: str | None = None,
+        status: Status | None = None,
     ) -> dict[str, Any]:
-        """Search one project by keywords and meaning. Empty query lists recent notes. Use short concepts only."""
+        """Search one project by keywords and meaning. Filter by feature (catalog code or unclassified), module, kind and status. Empty query lists recent notes."""
         project = require_project(project)
         return await run_in_threadpool(
-            store.search, project, query, kind or "", semantic
+            store.search,
+            project,
+            query,
+            kind or "",
+            semantic,
+            feature=feature,
+            module=module,
+            status=status,
         )
 
     @mcp.tool()
@@ -456,7 +497,7 @@ def create_app(root=Path(".")):
     async def memory_save(
         project: str, note: Note, expected_hash: str = ""
     ) -> dict[str, Any]:
-        """Create or update a note. Set note.module from the marker, prefix new keys with the module and files with module/. For updates supply the current hash and preserve manual edits. Bugs open/fixed, others draft (verified requires project admin). Include test evidence. Never store prompts or chat logs."""
+        """Create or update a note. Set note.module from the marker, prefix new keys with the module and files with module/. For updates supply the current hash and preserve manual edits. Bugs open/fixed, others draft (verified requires project admin). Use feature_codes only for confirmed labels from shared-feature-taxonomy. Never infer from filenames. Omit to preserve. Include test evidence. Never store prompts or chat logs."""
         project = require_project(project, write=True)
         if (
             note.status == "verified"

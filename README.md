@@ -242,6 +242,21 @@ python3 -I -B integrations/devmemory_hooks.py doctor
 - Bỏ `--codex-usage` nếu phiên bản Codex chưa hỗ trợ PostModelRequest. Bảng thống kê đếm văn bản trả về so với JSON đầy đủ của chính các ghi chú được chọn bằng `cl100k_base`. Chênh lệch có thể âm. Chi phí thực tế còn phụ thuộc truy vấn, cache và cách agent sử dụng kết quả. Số liệu toàn yêu cầu do Codex cung cấp được hiển thị riêng. Khi agent thiếu tên model, bảng ghi `unknown`. Không đọc lịch sử Claude để suy ra token.
 - Dọn bàn giao tự động của tài khoản trên mọi dự án đã cấu hình bằng `python3 -I -B integrations/devmemory_hooks.py clear`. Gỡ hook của cả hai agent và xóa cấu hình token cục bộ bằng `python3 -I -B integrations/devmemory_hooks.py uninstall`. Lệnh gỡ giữ bản sao cấu hình trước đó, ghi chú và các bộ đếm trên máy chủ.
 
+## Rules chung cho mọi dự án
+
+Thư mục [rules](rules) chứa quy tắc áp dụng cho mọi dự án: [cách làm việc](rules/core.md), [bảo mật](rules/security.md), [Git](rules/git.md) và [DevMemory](rules/devmemory.md). Quy tắc riêng đặt trong `AGENTS.md` hoặc `CLAUDE.md` của từng dự án.
+
+**Claude Code** — Chép vào thư mục rules cấp User. Chạy lại lệnh này sau khi rules thay đổi.
+
+```bash
+mkdir -p ~/.claude/rules/devmemory-hub
+cp rules/*.md ~/.claude/rules/devmemory-hub/
+```
+
+**Codex** — Chép nội dung các file vào `~/.codex/AGENTS.md`. Giữ lại quy tắc sẵn có và thay phần cũ khi cập nhật để tránh trùng lặp.
+
+Mở phiên mới sau khi cập nhật. Trong Claude Code, dùng `/context all` để kiểm tra các file đã được nạp.
+
 ## Context có giới hạn token
 
 Sau khi cập nhật container, kết nối lại MCP hoặc mở phiên agent mới. Với quy tắc cũ yêu cầu luôn gọi `memory_search` và `memory_get`, hãy thay bước đó trong hướng dẫn cấp User. Mẫu cho workspace local không cần thay đổi repo:

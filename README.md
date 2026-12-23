@@ -259,19 +259,27 @@ Mở phiên mới sau khi cập nhật. Trong Claude Code, dùng `/context all` 
 
 ## Kho skill
 
-Thư mục [skills](skills) chứa các quy trình dùng lại. Mỗi dự án chỉ cài skill cần dùng.
+Thư mục [skills](skills) là nơi lưu các skill dùng chung. Các skill chạy độc lập, không cần cài hay kết nối DevMemory.
 
-| Skill | Công dụng |
-|---|---|
-| [save-flow](skills/save-flow/SKILL.md) | Đọc luồng nghiệp vụ và lưu bản nháp vào DevMemory |
-| [fix-bug](skills/fix-bug/SKILL.md) | Tra lỗi cũ, tìm nguyên nhân, sửa, kiểm thử và ghi lại |
-| [review-changes](skills/review-changes/SKILL.md) | Soát thay đổi trước khi commit |
+| Bước | Skill | Công dụng |
+|---|---|---|
+| 1 | [analyze-task](skills/analyze-task/SKILL.md) | Phân tích yêu cầu và chọn mức nhỏ, vừa, lớn |
+| 2 | [grill-me](skills/grill-me/SKILL.md) | Hỏi xoáy để chốt quyết định. Cần cài cùng [grilling](skills/grilling/SKILL.md) |
+| 3 | [make-plan](skills/make-plan/SKILL.md) | Lập kế hoạch và tiêu chí hoàn thành |
+| 4 | [split-tasks](skills/split-tasks/SKILL.md) | Chia kế hoạch thành task nhỏ |
+| 5 | [implement-task](skills/implement-task/SKILL.md) | Viết mã cho một task |
+| 6 | [test-task](skills/test-task/SKILL.md) | Kiểm thử theo tiêu chí |
+| 7 | [review-changes](skills/review-changes/SKILL.md) | Soát thay đổi trước khi commit |
+| Phụ | [fix-bug](skills/fix-bug/SKILL.md) | Tìm nguyên nhân và sửa lỗi |
+| Phụ | [save-flow](skills/save-flow/SKILL.md) | Đọc và ghi lại luồng nghiệp vụ |
 
-Chạy tại thư mục gốc của dự án cần cài.
+Cài cả bộ tại thư mục gốc của dự án.
 
 ```bash
-npx skills add NQAnh01/DevMemory --skill fix-bug -a claude-code -a codex
+npx skills add NQAnh01/DevMemory --skill '*' -a claude-code -a codex
 ```
+
+Thay `'*'` bằng tên skill để cài lẻ. `grill-me` và `grilling` giữ nguyên bản của [Matt Pocock](https://github.com/mattpocock/skills), giấy phép MIT.
 
 ## Context có giới hạn token
 

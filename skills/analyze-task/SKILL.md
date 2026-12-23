@@ -14,7 +14,7 @@ Bước 1 của quy trình. Chỉ đọc và phân tích, không sửa mã.
 3. **Tách rõ và chưa rõ.** Điều tìm được trong mã thì tự tìm. Chỉ đưa vào "Chưa rõ" những quyết định thuộc về người dùng.
 4. **Chọn mức** theo bảng dưới.
 5. **Lưu** vào `.scratch/<tên-task>/analysis.md`. Mức nhỏ thì trình bày trong câu trả lời, không cần tạo tệp.
-6. **Dừng lại.** Báo mục tiêu, mức đã chọn, điều chưa rõ và bước tiếp theo.
+6. **Dừng lại**, trừ khi đang chạy quy trình `doing task`. Báo mục tiêu, mức đã chọn, điều chưa rõ và bước tiếp theo.
 
 ## Chọn mức
 
@@ -22,7 +22,7 @@ Bước 1 của quy trình. Chỉ đọc và phân tích, không sửa mã.
 |---|---|---|
 | Nhỏ | Một chỗ sửa, kết quả rõ ràng | `implement-task` → `test-task` → `review-changes` |
 | Vừa | Vài tệp, cách làm đã có mẫu trong dự án | `make-plan` → `implement-task` → `test-task` → `review-changes` |
-| Lớn | Nhiều quyết định mở, đổi dữ liệu hoặc API, hoặc trải nhiều dự án | `grill-me` → `make-plan` → `split-tasks` → từng task: `implement-task` → `test-task` → `review-changes` |
+| Lớn | Nhiều quyết định mở, đổi dữ liệu hoặc API, hoặc trải nhiều dự án | `grill-me` (hoặc `grilling`) → `make-plan` → `split-tasks` → từng task: `implement-task` → `test-task` → `review-changes` |
 
 Phân vân giữa hai mức thì chọn mức cao hơn. Người dùng có thể đổi mức.
 

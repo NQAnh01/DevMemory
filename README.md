@@ -242,47 +242,9 @@ python3 -I -B integrations/devmemory_hooks.py doctor
 - Bỏ `--codex-usage` nếu phiên bản Codex chưa hỗ trợ PostModelRequest. Bảng thống kê đếm văn bản trả về so với JSON đầy đủ của chính các ghi chú được chọn bằng `cl100k_base`. Chênh lệch có thể âm. Chi phí thực tế còn phụ thuộc truy vấn, cache và cách agent sử dụng kết quả. Số liệu toàn yêu cầu do Codex cung cấp được hiển thị riêng. Khi agent thiếu tên model, bảng ghi `unknown`. Không đọc lịch sử Claude để suy ra token.
 - Dọn bàn giao tự động của tài khoản trên mọi dự án đã cấu hình bằng `python3 -I -B integrations/devmemory_hooks.py clear`. Gỡ hook của cả hai agent và xóa cấu hình token cục bộ bằng `python3 -I -B integrations/devmemory_hooks.py uninstall`. Lệnh gỡ giữ bản sao cấu hình trước đó, ghi chú và các bộ đếm trên máy chủ.
 
-## Rules chung cho mọi dự án
+## AI Hub
 
-Thư mục [rules](rules) chứa quy tắc áp dụng cho mọi dự án: [cách làm việc](rules/core.md), [bảo mật](rules/security.md), [Git](rules/git.md) và [DevMemory](rules/devmemory.md). Quy tắc riêng đặt trong `AGENTS.md` hoặc `CLAUDE.md` của từng dự án.
-
-**Claude Code** — Chép vào thư mục rules cấp User. Chạy lại lệnh này sau khi rules thay đổi.
-
-```bash
-mkdir -p ~/.claude/rules/devmemory-hub
-cp rules/*.md ~/.claude/rules/devmemory-hub/
-```
-
-**Codex** — Chép nội dung các file vào `~/.codex/AGENTS.md`. Giữ lại quy tắc sẵn có và thay phần cũ khi cập nhật để tránh trùng lặp.
-
-Mở phiên mới sau khi cập nhật. Trong Claude Code, dùng `/context all` để kiểm tra các file đã được nạp.
-
-## Kho skill
-
-Thư mục [skills](skills) là nơi lưu các skill dùng chung. Các skill chạy độc lập, không cần cài hay kết nối DevMemory.
-
-| Bước | Skill | Công dụng |
-|---|---|---|
-| 1 | [analyze-task](skills/analyze-task/SKILL.md) | Phân tích yêu cầu và chọn mức nhỏ, vừa, lớn |
-| 2 | [grill-me](skills/grill-me/SKILL.md) | Hỏi xoáy để chốt quyết định. Cần cài cùng [grilling](skills/grilling/SKILL.md) |
-| 3 | [make-plan](skills/make-plan/SKILL.md) | Lập kế hoạch và tiêu chí hoàn thành |
-| 4 | [split-tasks](skills/split-tasks/SKILL.md) | Chia kế hoạch thành task nhỏ |
-| 5 | [implement-task](skills/implement-task/SKILL.md) | Viết mã cho một task |
-| 6 | [test-task](skills/test-task/SKILL.md) | Kiểm thử theo tiêu chí |
-| 7 | [review-changes](skills/review-changes/SKILL.md) | Soát thay đổi trước khi commit |
-| Tra cứu | [api-standard](skills/api-standard/SKILL.md) | Tìm nơi gọi hàm, API, bảng trong Laravel và Vue, xác định tệp cần sửa |
-| Dữ liệu | [mysql](skills/mysql/SKILL.md) | Làm việc với MySQL trong Laravel |
-| Dữ liệu | [postgres](skills/postgres/SKILL.md) | Làm việc với PostgreSQL |
-| Phụ | [fix-bug](skills/fix-bug/SKILL.md) | Tìm nguyên nhân và sửa lỗi |
-| Phụ | [save-flow](skills/save-flow/SKILL.md) | Đọc và ghi lại luồng nghiệp vụ |
-
-Cài cả bộ tại thư mục gốc của dự án.
-
-```bash
-npx skills add NQAnh01/DevMemory --skill '*' -a claude-code -a codex
-```
-
-Thay `'*'` bằng tên skill để cài lẻ. `grill-me` và `grilling` giữ nguyên bản của [Matt Pocock](https://github.com/mattpocock/skills), giấy phép MIT.
+Repo này cũng là nơi lưu bộ [rules](rules) và [skills](skills) dùng chung cho các dự án khác. Hai phần này chạy độc lập với ứng dụng DevMemory. Xem [AI-HUB.md](AI-HUB.md) để biết từ khóa, danh sách skill và cách cài.
 
 ## Context có giới hạn token
 

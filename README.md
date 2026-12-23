@@ -257,6 +257,22 @@ cp rules/*.md ~/.claude/rules/devmemory-hub/
 
 Mở phiên mới sau khi cập nhật. Trong Claude Code, dùng `/context all` để kiểm tra các file đã được nạp.
 
+## Kho skill
+
+Thư mục [skills](skills) chứa các quy trình dùng lại. Mỗi dự án chỉ cài skill cần dùng.
+
+| Skill | Công dụng |
+|---|---|
+| [save-flow](skills/save-flow/SKILL.md) | Đọc luồng nghiệp vụ và lưu bản nháp vào DevMemory |
+| [fix-bug](skills/fix-bug/SKILL.md) | Tra lỗi cũ, tìm nguyên nhân, sửa, kiểm thử và ghi lại |
+| [review-changes](skills/review-changes/SKILL.md) | Soát thay đổi trước khi commit |
+
+Chạy tại thư mục gốc của dự án cần cài.
+
+```bash
+npx skills add NQAnh01/DevMemory --skill fix-bug -a claude-code -a codex
+```
+
 ## Context có giới hạn token
 
 Sau khi cập nhật container, kết nối lại MCP hoặc mở phiên agent mới. Với quy tắc cũ yêu cầu luôn gọi `memory_search` và `memory_get`, hãy thay bước đó trong hướng dẫn cấp User. Mẫu cho workspace local không cần thay đổi repo:

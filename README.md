@@ -242,6 +242,10 @@ python3 -I -B integrations/devmemory_hooks.py doctor
 - Bỏ `--codex-usage` nếu phiên bản Codex chưa hỗ trợ PostModelRequest. Bảng thống kê đếm văn bản trả về so với JSON đầy đủ của chính các ghi chú được chọn bằng `cl100k_base`. Chênh lệch có thể âm. Chi phí thực tế còn phụ thuộc truy vấn, cache và cách agent sử dụng kết quả. Số liệu toàn yêu cầu do Codex cung cấp được hiển thị riêng. Khi agent thiếu tên model, bảng ghi `unknown`. Không đọc lịch sử Claude để suy ra token.
 - Dọn bàn giao tự động của tài khoản trên mọi dự án đã cấu hình bằng `python3 -I -B integrations/devmemory_hooks.py clear`. Gỡ hook của cả hai agent và xóa cấu hình token cục bộ bằng `python3 -I -B integrations/devmemory_hooks.py uninstall`. Lệnh gỡ giữ bản sao cấu hình trước đó, ghi chú và các bộ đếm trên máy chủ.
 
+## AI Hub
+
+Repo này cũng là nơi lưu bộ [rules](rules) và [skills](skills) dùng chung cho các dự án khác. Hai phần này chạy độc lập với ứng dụng DevMemory. Xem [AI-HUB.md](AI-HUB.md) để biết từ khóa, danh sách skill và cách cài.
+
 ## Context có giới hạn token
 
 Sau khi cập nhật container, kết nối lại MCP hoặc mở phiên agent mới. Với quy tắc cũ yêu cầu luôn gọi `memory_search` và `memory_get`, hãy thay bước đó trong hướng dẫn cấp User. Mẫu cho workspace local không cần thay đổi repo:

@@ -10,7 +10,7 @@ Bước 1 của quy trình. Chỉ đọc và phân tích, không sửa mã.
 ## Các bước
 
 1. **Đọc yêu cầu.** Đọc hết nội dung, ảnh và tài liệu được đưa. Viết lại mục tiêu trong một hoặc hai câu: ai cần gì, để làm gì.
-2. **Đọc mã liên quan.** Tìm màn hình, API, lớp xử lý và bảng dữ liệu bị ảnh hưởng. Tìm chức năng tương tự đã có để theo cùng cách làm.
+2. **Đọc mã liên quan.** Tìm màn hình, API, lớp xử lý và bảng dữ liệu bị ảnh hưởng. Tìm chức năng tương tự đã có để theo cùng cách làm. Với dự án Laravel, dùng `api-standard` để tìm nơi gọi và danh sách tệp cần sửa.
 3. **Tách rõ và chưa rõ.** Điều tìm được trong mã thì tự tìm. Chỉ đưa vào "Chưa rõ" những quyết định thuộc về người dùng.
 4. **Chọn mức** theo bảng dưới.
 5. **Lưu** vào `.scratch/<tên-task>/analysis.md`. Mức nhỏ thì trình bày trong câu trả lời, không cần tạo tệp.

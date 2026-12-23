@@ -270,6 +270,9 @@ Thư mục [skills](skills) là nơi lưu các skill dùng chung. Các skill ch�
 | 5 | [implement-task](skills/implement-task/SKILL.md) | Viết mã cho một task |
 | 6 | [test-task](skills/test-task/SKILL.md) | Kiểm thử theo tiêu chí |
 | 7 | [review-changes](skills/review-changes/SKILL.md) | Soát thay đổi trước khi commit |
+| Tra cứu | [api-standard](skills/api-standard/SKILL.md) | Tìm nơi gọi hàm, API, bảng trong Laravel và Vue, xác định tệp cần sửa |
+| Dữ liệu | [mysql](skills/mysql/SKILL.md) | Làm việc với MySQL trong Laravel |
+| Dữ liệu | [postgres](skills/postgres/SKILL.md) | Làm việc với PostgreSQL |
 | Phụ | [fix-bug](skills/fix-bug/SKILL.md) | Tìm nguyên nhân và sửa lỗi |
 | Phụ | [save-flow](skills/save-flow/SKILL.md) | Đọc và ghi lại luồng nghiệp vụ |
 

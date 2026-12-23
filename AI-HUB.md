@@ -1,9 +1,20 @@
 # AI Hub
 
-Rules và skills dùng chung cho Claude Code và Codex.
+Rules và skills dùng chung cho Claude Code, Codex và Antigravity.
 
 - **Rules** luôn được đọc trong mọi phiên. Rules riêng đặt trong `AGENTS.md` hoặc `CLAUDE.md` của từng dự án.
 - **Skills** chỉ được đọc khi cần tới.
+
+## Cấu trúc
+
+```text
+AI-HUB.md            Hướng dẫn này
+rules/               Rules chung, áp dụng cho mọi dự án
+rules/optional/      Rules chỉ dùng khi cần, không tự cài
+skills/<tên>/        Mỗi skill một thư mục, có SKILL.md
+templates/           Mẫu rules riêng cho dự án mới
+scripts/ai_hub.py    Cài, cập nhật, kiểm tra và gỡ
+```
 
 ## Từ khóa
 
@@ -52,42 +63,41 @@ Ví dụ: `doing task Thêm quét mã QR khi nhập hàng, dùng ở màn hình 
 
 ## Cài đặt
 
-Chạy tại thư mục gốc của repo này.
-
-**1. Rules cho Claude Code.** Chạy lại sau mỗi lần cập nhật.
+Cần Git và Python từ 3.8. Trên Windows, thay `python3` bằng `py`.
 
 ```bash
-mkdir -p ~/.claude/rules/ai-hub
-cp rules/*.md ~/.claude/rules/ai-hub/
+git clone https://github.com/NQAnh01/DevMemory.git
+cd DevMemory
+python3 scripts/ai_hub.py install
 ```
 
-**2. Rules cho Codex.** Chép nội dung các tệp `rules/*.md` vào `~/.codex/AGENTS.md`. Giữ quy tắc sẵn có và thay phần cũ khi cập nhật.
+Lệnh này cài cho cả ba công cụ, dùng được ở mọi dự án trên máy:
 
-**3. Skill quy trình.** Cài cho mọi dự án trên máy, vì từ khóa dùng ở mọi nơi. Cách này không tạo tệp trong dự án.
+| Công cụ | Rules | Skills |
+|---|---|---|
+| Claude Code | `~/.claude/rules/ai-hub/` | `~/.claude/skills/` |
+| Codex | `~/.codex/AGENTS.md` | `~/.agents/skills/` |
+| Antigravity | `~/.gemini/GEMINI.md` | `~/.agents/skills/` và `~/.gemini/config/skills/` |
 
-```bash
-npx skills add NQAnh01/DevMemory -g -a claude-code -a codex \
-  --skill analyze-task grill-me grilling make-plan split-tasks \
-  implement-task test-task review-changes fix-bug save-flow
-```
+Trong `AGENTS.md` và `GEMINI.md`, script chỉ quản lý phần nằm giữa hai dấu `AI-HUB`, và sao lưu tệp trước khi sửa vào `~/.config/ai-hub/backup/`. Skill trùng tên mà bạn đã có sẵn được giữ nguyên. Gemini CLI cũng đọc `~/.gemini/GEMINI.md`.
 
-**4. Skill công nghệ.** Chạy trong từng dự án và chỉ chọn skill cần dùng.
+| Việc | Lệnh |
+|---|---|
+| Cập nhật | `git pull` rồi `python3 scripts/ai_hub.py install` |
+| Kiểm tra | `python3 scripts/ai_hub.py status` |
+| Chỉ cài một công cụ | `python3 scripts/ai_hub.py install --agent codex` |
+| Gỡ | `python3 scripts/ai_hub.py uninstall` |
 
-```bash
-npx skills add NQAnh01/DevMemory -a claude-code -a codex --skill api-standard mysql
-```
+Mở phiên mới sau khi cài. Để thử, gõ `trace <tên một hàm trong dự án>`.
 
-Mở phiên mới sau khi cài. Trong Claude Code, dùng `/context all` để kiểm tra rules đã được nạp.
+**Rules riêng của dự án.** Chép [templates/AGENTS.md](templates/AGENTS.md) và [templates/CLAUDE.md](templates/CLAUDE.md) vào thư mục gốc dự án rồi điền thông tin. Nếu đã có hai tệp này, gộp nội dung thay vì ghi đè. `CLAUDE.md` trỏ tới `AGENTS.md`, để các công cụ đọc cùng một nguồn.
 
 ## Dự án không cho AI commit
 
-Với TTD Client và TTD API, thêm các dòng sau vào `.git/info/exclude` để ghi chép và skill không lẫn vào commit:
+Với TTD Client và TTD API, thêm các dòng sau vào `.git/info/exclude` để ghi chép của quy trình không lẫn vào commit. Thêm cả `AGENTS.md` và `CLAUDE.md` nếu bạn tự tạo chúng và không muốn commit.
 
 ```text
 .scratch/
-.agents/
-.claude/skills/
-skills-lock.json
 ```
 
 ## Nguồn

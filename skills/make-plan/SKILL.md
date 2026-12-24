@@ -1,44 +1,45 @@
 ---
 name: make-plan
-description: Lập kế hoạch thực hiện từ phần phân tích và các quyết định đã chốt, gồm phạm vi, giải pháp, tiêu chí hoàn thành và cách kiểm thử. Dùng sau analyze-task hoặc grill-me, hoặc khi người dùng nói "lập plan", "lên kế hoạch".
+description: Turn the analysis and agreed decisions into an implementation plan covering scope, approach, acceptance criteria, and testing. Use after analyze-task or grill-me, or when the user asks for a plan.
 ---
 
-# Lập kế hoạch
+# Plan the implementation
 
-Bước 3 của quy trình. Không sửa mã.
+Step 3 of the workflow. Leave the code unchanged.
 
-## Các bước
+## Steps
 
-1. **Lấy đầu vào.** Đọc `.scratch/<tên-task>/analysis.md` nếu có, cùng các quyết định đã chốt trong cuộc trò chuyện. Không hỏi lại điều đã chốt.
-2. **Kiểm tra mã.** Xác nhận giải pháp khớp với mã hiện tại và theo mẫu dự án đang dùng.
-3. **Chọn giải pháp.** Chọn cách đơn giản nhất đạt mục tiêu. Nếu có cách khác đáng cân nhắc, nêu trong một dòng kèm lý do không chọn.
-4. **Viết tiêu chí hoàn thành.** Mỗi tiêu chí phải kiểm tra được bằng cách chạy thử hoặc quan sát.
-5. **Lưu** vào `.scratch/<tên-task>/plan.md`. Nếu đã có kế hoạch cũ, đọc và cập nhật, không ghi đè mất phần đang dùng.
-6. **Dừng lại chờ duyệt.** Tóm tắt giải pháp, các quyết định quan trọng và rủi ro. Chưa được duyệt thì chưa viết mã.
+1. **Gather the inputs.** Read `.scratch/<task-name>/analysis.md` if it exists and review the decisions already made in the conversation. Avoid reopening settled questions.
+2. **Check the code.** Confirm that the approach fits the current code and follows the project's conventions.
+3. **Choose an approach.** Pick the simplest option that meets the goal. If another option merits consideration, explain in one line why you passed it over.
+4. **Write acceptance criteria.** Make each criterion verifiable through a test or direct observation.
+5. **Save the plan** in `.scratch/<task-name>/plan.md`. If a plan exists, read it and update it while preserving the parts still in use.
+6. **Stop and wait for approval.** Summarize the approach, key decisions, and risks. Wait for approval before writing code.
 
-Nếu còn quyết định lớn chưa chốt, dừng lại và đề nghị chạy `grill-me`. Không tự giả định.
+If a major decision remains open, stop and suggest running `grill-me`. Never assume the answer.
 
-## Mẫu `plan.md`
+## Template for `plan.md`
 
 ```markdown
-# Kế hoạch: <Tên task>
-**Trạng thái:** Chờ duyệt / Đã duyệt
+# Plan for <Task name>
+**Status** — Awaiting approval / Approved
 
-## Mục tiêu
-## Quyết định đã chốt
-| Vấn đề | Quyết định | Lý do |
+## Goal
+## Agreed decisions
+| Issue | Decision | Rationale |
+|---|---|---|
 
-## Giải pháp
-Thay đổi theo từng phần: giao diện, API, xử lý, dữ liệu
+## Approach
+Describe changes to the UI, API, business logic, and data.
 
-## Tiêu chí hoàn thành
-- [ ] TC1: ...
+## Acceptance criteria
+- [ ] TC1 — ...
 
-## Cách kiểm thử
-Phần nào kiểm thử tự động, phần nào kiểm tra bằng tay
+## Test plan
+Identify which checks to automate and which to perform manually.
 
-## Không làm
-## Rủi ro và cách quay lại
+## Out of scope
+## Risks and rollback
 ```
 
-Dựa trên `to-spec` của Matt Pocock (MIT).
+Based on Matt Pocock's `to-spec` (MIT).

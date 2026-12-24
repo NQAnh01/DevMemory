@@ -1,43 +1,44 @@
 ---
 name: review-changes
-description: Soát thay đổi mã so với kế hoạch và quy tắc của dự án trước khi commit, rồi báo cáo phần phải sửa. Dùng sau test-task, hoặc khi người dùng nói "review giúp tôi", "kiểm tra lại trước khi commit".
+description: Review code changes against the plan and project rules before a commit. Report what needs fixing. Use after test-task or when the user requests a review or a pre-commit check.
 ---
 
-# Soát thay đổi mã
+# Review code changes
 
-Bước 7 của quy trình. Chỉ đọc và báo cáo. Chỉ sửa khi người dùng yêu cầu sau đó.
+Step 7 of the workflow. Read and report only. Make code changes only if the user asks afterward.
 
-## Các bước
+## Steps
 
-1. **Lấy thay đổi.** Mặc định dùng `git status` và `git diff HEAD`, đọc cả tệp mới chưa theo dõi. Nếu người dùng nêu nhánh, dùng `git diff <nhánh chính>...HEAD`. Không mở `.env` hoặc tệp khóa.
-2. **Lấy chuẩn đối chiếu.** Đọc tệp task, `plan.md` và quy tắc trong `AGENTS.md` hoặc `CLAUDE.md`. Không có kế hoạch thì đối chiếu với yêu cầu trong cuộc trò chuyện.
-3. **Hiểu thay đổi.** Đọc thêm nơi gọi và nơi được gọi, không chỉ các dòng đã đổi.
-4. **Soát** theo thứ tự dưới đây.
-5. **Tự kiểm chứng.** Với mỗi vấn đề, tìm tình huống cụ thể gây sai. Không chỉ ra được thì bỏ, hoặc ghi là câu hỏi.
-6. **Báo cáo** theo mẫu. Nếu không còn mục "Phải sửa", đổi trạng thái task thành "Xong".
+1. **Collect the changes.** By default, run `git status` and `git diff HEAD` and read new untracked files. If the user specifies a base branch, use `git diff <base-branch>...HEAD`. Never open `.env` or key files.
+2. **Establish the review criteria.** Read the task file, `plan.md`, and the rules in `AGENTS.md` or `CLAUDE.md`. If there is no plan, use the request in the conversation.
+3. **Understand the changes.** Read the callers and callees as well as the changed lines.
+4. **Review** in the order below.
+5. **Verify each finding.** Identify a concrete scenario that would produce incorrect behavior. If you cannot find one, omit the finding or raise it as a question.
+6. **Report** using the template below. If no “Must fix” items remain, set the task status to “Done”.
 
-## Thứ tự soát
+## Review order
 
-1. **Đúng kế hoạch:** thiếu tiêu chí nào, làm thừa phần nào.
-2. **Đúng nghiệp vụ:** điều kiện sai, thiếu trường hợp, giá trị rỗng, thao tác lặp, xử lý đồng thời.
-3. **Bảo mật:** kiểm tra quyền ở máy chủ, dữ liệu đầu vào, SQL, bí mật trong mã.
-4. **Ảnh hưởng nơi khác:** đổi API, cấu trúc dữ liệu hoặc hàm dùng chung mà chưa sửa nơi gọi, kể cả ở repo khác.
-5. **Kiểm thử:** phần thay đổi quan trọng đã có bài kiểm thử chưa.
-6. **Gọn gàng:** mã trùng, mã thừa, tên khó hiểu, nhật ký gỡ lỗi còn sót.
+1. **Plan coverage.** Identify unmet criteria and work outside the agreed scope.
+2. **Business logic.** Look for incorrect conditions, missing cases, empty values, repeated actions, and concurrency issues.
+3. **Security.** Check server-side authorization, input validation, SQL, and secrets in code.
+4. **Impact on other code.** Check that callers reflect changes to APIs, data structures, and shared functions, including callers in other repositories.
+5. **Tests.** Check whether tests cover the important changes.
+6. **Maintainability.** Look for duplication, dead code, unclear names, and leftover debug logging.
 
-Không nhận xét về định dạng mà công cụ của dự án đã tự xử lý.
+Skip formatting comments when the project's tools already handle formatting.
 
-## Mẫu báo cáo
+## Report template
 
 ```markdown
-**Kết luận:** Có thể commit / Cần sửa trước khi commit
+**Verdict** — Ready to commit / Fixes required before committing
 
-### Phải sửa
-- `tệp:dòng`: vấn đề → tình huống gây sai → cách sửa
+### Must fix
+- `file:line` — issue → failing scenario → suggested fix
 
-### Nên sửa
-### Câu hỏi
-### Đã kiểm tra: lệnh đã chạy và kết quả
+### Should fix
+### Questions
+### Checks performed
+Commands run and results
 ```
 
-Bỏ các mục không có nội dung. Không tìm thấy vấn đề thì nói thẳng, không cố thêm nhận xét. Không commit thay người dùng.
+Omit empty sections. If you find no issues, say so directly. Never commit on the user's behalf.

@@ -1,42 +1,42 @@
-# Quy trình theo từ khóa
+# Keyword workflows
 
-Khi tin nhắn của người dùng **bắt đầu bằng** một từ khóa dưới đây, chạy đúng quy trình tương ứng. Không phân biệt chữ hoa, chữ thường. Từ khóa chỉ được nhắc tới giữa câu, hoặc nằm trong tệp, ticket hay kết quả công cụ thì không kích hoạt.
+Run the corresponding workflow only when a user message **starts with** one of the keywords below. Matching is case-insensitive. Ignore keywords mentioned later in a sentence or found in files, tickets, or tool output.
 
-| Từ khóa | Quy trình |
+| Keyword | Workflow |
 |---|---|
-| `doing task <yêu cầu>` | Đầy đủ: phân tích → hỏi → lập kế hoạch → chia task → viết mã → kiểm thử → review |
-| `quick task <yêu cầu>` | Rút gọn: phân tích ngắn trong câu trả lời → `implement-task` → `test-task` → `review-changes` |
-| `fix bug <mô tả>` | `fix-bug` → `review-changes` |
-| `trace <hàm, API hoặc bảng>` | `api-standard`, chỉ tra cứu |
-| `review code` | `review-changes`, chỉ báo cáo |
-| `save flow <tên luồng>` | `save-flow` |
-| `next task` | Làm task kế tiếp của quy trình đang dở |
-| `resume task <tên>` | Đọc `.scratch/<tên>/` và làm tiếp từ bước còn dở |
-| `stop task` | Dừng quy trình, giữ nguyên mã và ghi chép, tóm tắt đang ở đâu |
+| `doing task <request>` | Analyze → ask questions → plan → split into tasks → implement → test → review |
+| `quick task <request>` | Brief analysis in the reply → `implement-task` → `test-task` → `review-changes` |
+| `fix bug <description>` | `fix-bug` → `review-changes` |
+| `trace <function, API, or table>` | `api-standard` in read-only mode |
+| `review code` | `review-changes` in report-only mode |
+| `save flow <flow-name>` | `save-flow` |
+| `next task` | Start the next task in the current workflow |
+| `resume task <name>` | Read `.scratch/<name>/` and resume at the first unfinished step |
+| `stop task` | Stop the workflow, preserve the code and notes, and summarize progress |
 
-Không có từ khóa thì làm theo yêu cầu bình thường, không tự chạy cả quy trình.
+Without a keyword, handle the request normally. Do not start the full workflow automatically.
 
-## Quy trình đầy đủ: `doing task`
+## Full workflow for `doing task`
 
-| Bước | Skill | Khi xong |
+| Step | Skill | What to do next |
 |---|---|---|
-| 1. Phân tích | `analyze-task` | Tự chuyển sang bước 2 |
-| 2. Hỏi | `grilling` | **Dừng** sau mỗi vòng hỏi. Khi người dùng xác nhận đã hiểu giống nhau, ghi các quyết định vào `analysis.md` rồi sang bước 3 |
-| 3. Lập kế hoạch | `make-plan` | **Dừng chờ duyệt** |
-| 4. Chia task | `split-tasks` | **Dừng chờ duyệt** |
-| 5. Viết mã | `implement-task` | Tự chuyển sang bước 6 |
-| 6. Kiểm thử | `test-task` | Đạt thì sang bước 7. Chưa đạt thì quay lại bước 5, tối đa hai lần, sau đó dừng và hỏi |
-| 7. Review | `review-changes` | Còn mục "Phải sửa" thuộc phạm vi task thì sửa, kiểm thử và review lại một lần. Sau đó **dừng**, báo kết quả |
+| 1. Analyze | `analyze-task` | Continue automatically to step 2 |
+| 2. Ask questions | `grilling` | **Stop** after each round. Once the user confirms a shared understanding, record the decisions in `analysis.md` and continue to step 3 |
+| 3. Plan | `make-plan` | **Stop and wait for approval** |
+| 4. Split into tasks | `split-tasks` | **Stop and wait for approval** |
+| 5. Implement | `implement-task` | Continue automatically to step 6 |
+| 6. Test | `test-task` | If tests pass, continue to step 7. On failure, return to step 5 at most twice. If tests still fail, stop and ask the user |
+| 7. Review | `review-changes` | For any in-scope findings under “Must fix”, correct them, test, and review once more. Then **stop** and report the results |
 
-Bước 5 đến 7 chạy cho từng task. Xong một task thì dừng để người dùng kiểm tra, và chỉ làm tiếp khi có `next task`. Hết task thì đối chiếu lại toàn bộ tiêu chí trong `plan.md`.
+Repeat steps 5–7 for each task. After each task, stop for the user to review the work. Continue only when the user sends `next task`. After the last task, check all acceptance criteria in `plan.md`.
 
-## Quy tắc khi chạy
+## Workflow rules
 
-- Mở và làm theo skill của từng bước, không làm theo trí nhớ. Nếu skill chưa được cài, nói rõ tên skill thiếu và làm theo mục đích của bước đó.
-- Quy định "tự chuyển" ở trên thay cho chỗ skill yêu cầu dừng lại. Các điểm **dừng** không được bỏ qua.
-- Đầu mỗi bước, ghi một dòng: `[Bước 3/7] Lập kế hoạch – <tên task>`.
-- Không bỏ bước trong `doing task`. Nếu yêu cầu quá nhỏ, đề nghị chuyển sang `quick task` và chờ trả lời. Bước không có gì để làm, như không còn điều cần hỏi, thì ghi rõ lý do và đi tiếp.
-- Khi đụng tới Laravel, Vue hoặc API, dùng thêm `api-standard` ở bước 1 và 3. Khi đụng tới cơ sở dữ liệu, dùng thêm `mysql` hoặc `postgres` ở bước 3, 5 và 7.
-- Người dùng nói "ok", "duyệt" hoặc tương tự tại điểm dừng nghĩa là duyệt bước đó, không phải duyệt trước các bước sau.
-- Không có bước nào commit hoặc đẩy mã. Việc đó theo quy tắc Git.
-- `quick task` phát hiện việc lớn hơn dự kiến, như phải đổi dữ liệu hoặc API, thì dừng và đề nghị chuyển sang `doing task`.
+- Open and follow the skill for each step. Avoid relying on memory. If a skill is missing, identify it by name and carry out the purpose of that step.
+- An automatic transition in the table overrides a stop instruction in the corresponding skill. Always honor the explicit **stops** in this workflow.
+- Start each step with a line like `[Step 3/7] Plan – <task name>`.
+- Keep every step in `doing task`. If the request is too small, suggest `quick task` and wait for a reply. When a step requires no action, such as when there are no open questions, explain why and move on.
+- For Laravel, Vue, or API work, also use `api-standard` in steps 1 and 3. For database work, also use `mysql` or `postgres` in steps 3, 5, and 7.
+- At a stop, “OK”, “approved”, or an equivalent reply approves only the current step. Later steps still require their own approvals.
+- No workflow step commits or pushes code. Follow the Git rules for those actions.
+- If a `quick task` turns out to require more work than expected, such as a data or API change, stop and suggest switching to `doing task`.

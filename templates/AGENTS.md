@@ -1,31 +1,31 @@
-# <Tên dự án>
+# <Project name>
 
-<!-- Chỉ ghi điều riêng của dự án. Quy tắc chung đã có trong AI Hub. Xóa mục không dùng. -->
+<!-- Include only project-specific details. AI Hub provides the shared rules. Remove unused sections. -->
 
-## Tổng quan
-- Mục đích:
-- Công nghệ: Laravel ..., Vue ..., Laravel Mix ..., MySQL ...
-- Repo liên quan:
+## Overview
+- Purpose — ...
+- Technology stack — Laravel ..., Vue ..., Laravel Mix ..., MySQL ...
+- Related repositories — ...
 
-## Lệnh thường dùng
-- Cài đặt:
-- Chạy trên máy:
-- Biên dịch giao diện:
-- Kiểm thử một tệp:
-- Kiểm thử toàn bộ:
+## Common commands
+- Install dependencies — ...
+- Run locally — ...
+- Build the frontend — ...
+- Test a single file — ...
+- Run the full test suite — ...
 
-## Cấu trúc
-- API:
-- Giao diện:
-- Nghiệp vụ chính:
+## Structure
+- API — ...
+- Frontend — ...
+- Core business logic — ...
 
-## Quy ước riêng
-- Đặt tên:
-- Cấu trúc dữ liệu trả về của API:
-- Kiểm tra quyền:
+## Project conventions
+- Naming — ...
+- API response format — ...
+- Authorization checks — ...
 
-## Không được làm
+## Prohibited actions
 -
 
-## Điều dễ sai
+## Common pitfalls
 -

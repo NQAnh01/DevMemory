@@ -1,13 +1,13 @@
 # Git
 
-- Chỉ commit hoặc đẩy mã khi người dùng yêu cầu. Không đẩy thẳng lên nhánh chính, trừ khi được yêu cầu rõ.
-- Kiểm tra `git status` trước khi bắt đầu. Giữ nguyên thay đổi chưa commit của người dùng.
-- Mỗi commit chứa một thay đổi trọn vẹn. Thông điệp nêu kết quả và lý do, theo kiểu dự án đang dùng.
-- Xem lại `git diff --staged` trước khi commit. Loại bỏ tệp tạm, nhật ký gỡ lỗi và bí mật.
-- Hỏi trước khi dùng `push --force`, `reset --hard`, `clean -fd`, xóa nhánh hoặc sửa lịch sử đã đẩy lên.
-- Pull request nêu vấn đề, cách giải quyết, cách đã kiểm tra và ảnh hưởng khi triển khai.
+- Only commit or push when the user asks. Push directly to the main branch only when the user explicitly requests it.
+- Run `git status` before starting. Preserve the user's uncommitted changes.
+- Keep each commit focused on one complete change. Follow the project's commit message style and explain what changed and why.
+- Review `git diff --staged` before committing. Exclude temporary files, debug logs, and secrets.
+- Ask before using `push --force`, `reset --hard`, or `clean -fd`, deleting a branch, or rewriting published history.
+- In a pull request, describe the problem, the solution, how you verified it, and the impact on deployment.
 
-## Ngoại lệ: TTD Client và TTD API
+## Exception for TTD Client and TTD API
 
-- Trong hai dự án này, không commit và không đẩy mã trong mọi trường hợp. Quy tắc này thay cho mục commit và đẩy mã ở trên.
-- Giữ các thay đổi trong thư mục làm việc. Khi xong, liệt kê các tệp đã sửa để người dùng tự kiểm tra và commit.
+- **Never commit or push in either project under any circumstances.** This overrides the commit and push rules above.
+- Leave changes in the working tree. When finished, list the changed files so the user can review and commit them personally.

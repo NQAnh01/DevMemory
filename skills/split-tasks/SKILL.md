@@ -1,44 +1,44 @@
 ---
 name: split-tasks
-description: Chia kế hoạch đã duyệt thành các task nhỏ, mỗi task chạy và kiểm tra được độc lập, có tiêu chí hoàn thành và thứ tự phụ thuộc. Dùng sau make-plan, hoặc khi người dùng nói "chia task", "tách việc".
+description: Break an approved plan into small tasks that can run and be tested independently. Define acceptance criteria and dependencies for each task. Use after make-plan or when the user asks to break down the work.
 ---
 
-# Chia task
+# Split a plan into tasks
 
-Bước 4 của quy trình. Không sửa mã.
+Step 4 of the workflow. Leave the code unchanged.
 
-## Các bước
+## Steps
 
-1. **Đọc** `.scratch/<tên-task>/plan.md`. Nếu kế hoạch chưa được duyệt, hỏi trước khi chia.
-2. **Chia theo lát dọc.** Mỗi task đi hết các lớp cần thiết để tạo ra một kết quả dùng được.
-3. **Sắp thứ tự.** Ghi task nào phải xong trước. Đưa phần rủi ro cao lên sớm.
-4. **Đối chiếu.** Mọi tiêu chí trong kế hoạch phải thuộc ít nhất một task.
-5. **Trình bày danh sách và chờ duyệt.** Hỏi có cần gộp hoặc tách thêm không.
-6. **Lưu** mỗi task thành một tệp `.scratch/<tên-task>/tasks/<số>-<tên>.md`, bắt đầu từ `01`.
+1. **Read** `.scratch/<task-name>/plan.md`. If the plan still needs approval, ask for it before splitting the work.
+2. **Split the work into vertical slices.** Each task should cover every layer needed to deliver a usable result.
+3. **Order the tasks.** Record prerequisites and schedule high-risk work early.
+4. **Check coverage.** Assign every acceptance criterion in the plan to at least one task.
+5. **Present the list and wait for approval.** Ask whether any tasks should be combined or split further.
+6. **Save each task** in `.scratch/<task-name>/tasks/<number>-<name>.md`. Start numbering at `01`.
 
-## Cách chia
+## Guidelines
 
-- **Đúng:** "Người dùng quét mã QR và thấy thông tin sản phẩm" gồm giao diện, API và truy vấn.
-- **Sai:** "Làm toàn bộ API", rồi "Làm toàn bộ giao diện".
-- Một task nên vừa một phiên làm việc và có không quá 5 tiêu chí. Tên task có chữ "và" thường là dấu hiệu cần tách.
-- Nếu giao diện và API nằm ở hai repo, vẫn giữ chung một task và ghi rõ phần việc của từng repo. Thống nhất dữ liệu trao đổi trước khi viết mã.
-- Đổi tên hoặc đổi cấu trúc dùng ở rất nhiều nơi: thêm cái mới, chuyển dần từng nhóm, rồi mới xóa cái cũ.
+- A good task is “The user scans a QR code and sees the product details.” It covers the UI, API, and query.
+- Avoid splitting the work into “Build the entire API” followed by “Build the entire UI.”
+- Keep each task small enough for one session, with at most five acceptance criteria. An “and” in the task name often signals that it needs splitting.
+- When the UI and API live in separate repositories, keep them in one task and specify the work for each repository. Agree on the data contract before writing code.
+- For widely used names or structures, introduce the replacement, migrate callers in batches, then remove the old version.
 
-## Mẫu tệp task
+## Task file template
 
 ```markdown
-# 01: <Tên task>
-**Trạng thái:** Chưa làm / Đang làm / Chờ kiểm thử / Chờ review / Xong
-**Phụ thuộc:** Không / 02, 03
-**Repo:** ...
+# 01 — <Task name>
+**Status** — Not started / In progress / Ready for testing / Ready for review / Done
+**Dependencies** — None / 02, 03
+**Repository** — ...
 
-## Kết quả cần có
-Điều người dùng làm được sau task này
+## Expected outcome
+What the user can do after this task
 
-## Tiêu chí hoàn thành
+## Acceptance criteria
 - [ ] ...
 
-## Ghi chú
+## Notes
 ```
 
-Dựa trên `to-tickets` của Matt Pocock (MIT).
+Based on Matt Pocock's `to-tickets` (MIT).

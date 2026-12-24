@@ -1,30 +1,30 @@
 ---
 name: fix-bug
-description: Sửa lỗi theo quy trình tái hiện, tìm nguyên nhân gốc, sửa tối thiểu và kiểm thử. Dùng khi người dùng báo lỗi, gửi thông báo lỗi hoặc yêu cầu sửa một chức năng đang chạy sai.
+description: Reproduce a bug, identify its root cause, apply a minimal fix, and verify the result. Use when the user reports a bug, shares an error message, or asks to correct a feature that behaves incorrectly.
 ---
 
-# Sửa lỗi
+# Fix a bug
 
-Skill phụ, dùng riêng khi có lỗi.
+Use this standalone skill when investigating a bug.
 
-## Các bước
+## Steps
 
-1. **Làm rõ triệu chứng.** Xác định kết quả đang có, kết quả mong muốn và cách gây ra lỗi. Tự tìm trong mã trước, chỉ hỏi điều không tìm được.
-2. **Xem lịch sử.** Dùng `git log` và `git blame` ở vùng liên quan để biết lỗi xuất hiện từ thay đổi nào.
-3. **Tái hiện.** Viết bài kiểm thử thất bại vì đúng lỗi này. Nếu không viết được, ghi lại các bước tái hiện bằng tay.
-4. **Tìm nguyên nhân gốc.** Nêu nguyên nhân kèm tệp và dòng mã làm bằng chứng. Chưa có bằng chứng thì tiếp tục tìm, chưa sửa.
-5. **Sửa tối thiểu** tại nguyên nhân. Tìm nơi khác có cùng cách viết sai và báo lại.
-6. **Kiểm thử.** Chạy bài vừa viết, rồi các bài liên quan. Nếu đã thử hai cách mà vẫn lỗi, dừng lại, báo những gì đã biết và hỏi hướng đi.
-7. **Báo lại** theo mẫu.
+1. **Clarify the symptoms.** Identify actual behavior, expected behavior, and the steps that trigger the bug. Inspect the code first and ask only about details you cannot find.
+2. **Check the history.** Use `git log` and `git blame` on the affected code to identify the change that introduced the bug.
+3. **Reproduce the bug.** Write a test that fails for this specific reason. If that is impractical, document the manual reproduction steps.
+4. **Find the root cause.** Cite the file and line that establish the cause. If the evidence is missing, keep investigating. Wait until you can establish the cause before changing the code.
+5. **Make the smallest fix** at the source of the problem. Look for the same faulty pattern elsewhere and report any other occurrences.
+6. **Test the fix.** Run the regression test, then related tests. If two approaches fail, stop, report what you know, and ask how to proceed.
+7. **Report the results** using the template below.
 
-Không commit và không đẩy mã. Nếu cách sửa cần đổi API, dữ liệu hoặc nhiều phần, dừng lại và chuyển sang `make-plan`.
+Never commit or push. If the fix requires changes to an API, data, or multiple areas, stop and switch to `make-plan`.
 
-## Mẫu báo cáo
+## Report template
 
 ```markdown
-**Nguyên nhân:** ... (`tệp:dòng`)
-**Cách sửa:** ...
-**Tệp đã sửa:** ...
-**Kiểm thử:** lệnh đã chạy và kết quả
-**Rủi ro còn lại:** ...
+**Root cause** — ... (`file:line`)
+**Fix** — ...
+**Changed files** — ...
+**Tests** — Commands run and results
+**Remaining risks** — ...
 ```

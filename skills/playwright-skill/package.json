@@ -1,0 +1,22 @@
+{
+  "name": "playwright-skill",
+  "version": "5.0.0",
+  "description": "AI Hub adaptation of lackeyjb/playwright-skill for user-level web testing",
+  "author": "lackeyjb",
+  "main": "run.js",
+  "keywords": [
+    "playwright",
+    "automation",
+    "browser-testing",
+    "web-automation",
+    "claude-skill",
+    "general-purpose"
+  ],
+  "dependencies": {
+    "playwright": "^1.62.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

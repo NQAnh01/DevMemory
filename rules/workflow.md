@@ -7,6 +7,8 @@ Run the corresponding workflow only when a user message **starts with** one of t
 | `doing task <request>` | Analyze → ask questions → plan → split into tasks → implement → test → review |
 | `quick task <request>` | Brief analysis in the reply → `implement-task` → `test-task` → `review-changes` |
 | `fix bug <description>` | `fix-bug` → `review-changes` |
+| `impact <change or symbol>` | `impact-analysis` in read-only mode |
+| `test web <URL or flow>` | `test-task` with `playwright-skill` for browser checks only. Report results without changing application code or task status |
 | `trace <function, API, or table>` | `api-standard` in read-only mode |
 | `review code` | `review-changes` in report-only mode |
 | `save flow <flow-name>` | `save-flow` |
@@ -36,6 +38,7 @@ Repeat steps 5–7 for each task. After each task, stop for the user to review t
 - An automatic transition in the table overrides a stop instruction in the corresponding skill. Always honor the explicit **stops** in this workflow.
 - Start each step with a line like `[Step 3/7] Plan – <task name>`.
 - Keep every step in `doing task`. If the request is too small, suggest `quick task` and wait for a reply. When a step requires no action, such as when there are no open questions, explain why and move on.
+- Apply the impact rule in step 1 and carry its checks into steps 3, 6, and 7. Apply the same rule before coding in `quick task` and `fix bug`. At step 6, use `playwright-skill` for browser scenarios and keep backend checks in `test-task`.
 - For Laravel, Vue, or API work, also use `api-standard` in steps 1 and 3. For database work, also use `mysql` or `postgres` in steps 3, 5, and 7.
 - At a stop, “OK”, “approved”, or an equivalent reply approves only the current step. Later steps still require their own approvals.
 - No workflow step commits or pushes code. Follow the Git rules for those actions.

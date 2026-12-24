@@ -17,6 +17,12 @@ Step 6 of the workflow.
 6. **Check manually** what you cannot automate. If you cannot perform a check yourself, give the user step-by-step instructions.
 7. **Check off** each criterion that passes. When all pass, set the task status to “Ready for review”.
 
+## Browser checks
+
+Use `playwright-skill` when a criterion depends on a browser interaction, navigation, rendering, or a responsive layout. Include the user-visible risks identified by `impact-analysis`. Keep unit, API, transaction and data-integrity checks in the appropriate project test suite.
+
+For `test web`, run only the relevant browser checks. Keep the app, task files and Git untouched. Report the target, viewport, expected and observed results, and any blockers. Stop after reporting, including on failure. Never mark a blocked or unexecuted check as passed.
+
 ## When tests fail
 
 - If the code is wrong, return to `implement-task`. If the test is wrong, correct it and explain why.

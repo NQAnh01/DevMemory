@@ -75,3 +75,60 @@ def test_updates_outdated_copy(tmp_path):
     manifest.write_text(json.dumps(data), encoding="utf-8")
     assert run(tmp_path, "install").returncode == 0
     assert old.read_bytes() == (ROOT / "rules/core.md").read_bytes()
+
+
+def test_impact_and_browser_skills_are_available_to_all_agents(tmp_path):
+    result = run(tmp_path, "install")
+    assert result.returncode == 0
+    for root in (".claude/skills", ".agents/skills", ".gemini/config/skills"):
+        folder = tmp_path / root
+        for name in ("impact-analysis", "playwright-skill", "test-task"):
+            assert (folder / name / "SKILL.md").is_file()
+        for item in ("run.js", "lib/helpers.js", "package-lock.json", "check.js", "LICENSE"):
+            assert (folder / "playwright-skill" / item).is_file()
+        assert not (folder / "playwright-skill/node_modules").exists()
+        assert "playwright-skill" in (folder / "test-task/SKILL.md").read_text(encoding="utf-8")
+    for name in (".claude/rules/ai-hub", ".codex/AGENTS.md", ".gemini/GEMINI.md"):
+        path = tmp_path / name
+        paths = path.glob("*.md") if path.is_dir() else [path]
+        rules = "\n".join(p.read_text(encoding="utf-8") for p in paths)
+        assert "impact-analysis" in rules and "playwright-skill" in rules
+        assert "impact <change or symbol>" in rules and "test web <URL or flow>" in rules
+    assert not (tmp_path / ".cache/ai-hub/playwright").exists()
+
+
+def test_playwright_uses_one_runtime_and_status_never_installs(tmp_path, monkeypatch):
+    import json
+    import runpy
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    hub = runpy.run_path(str(SCRIPT))
+    monkeypatch.delenv("PW_EXECUTABLE_PATH", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    calls = []
+
+    def record(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[0] == "npm":
+            cli = kwargs["cwd"] / "node_modules/playwright/cli.js"
+            cli.parent.mkdir(parents=True)
+            cli.touch()
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    hub["playwright"]("install")
+    hub["playwright"]("install")
+    lock = json.loads((ROOT / "skills/playwright-skill/package-lock.json").read_text())
+    version = lock["packages"]["node_modules/playwright"]["version"]
+    assert (tmp_path / ".cache/ai-hub/playwright" / version / "package-lock.json").is_file()
+    assert len([c for c in calls if c[:2] == ["npm", "ci"] and "--ignore-scripts" in c]) == 1
+    assert any(c[-2:] == ["install", "chromium"] for c in calls)
+    calls.clear()
+    monkeypatch.setenv("PW_EXECUTABLE_PATH", "/usr/bin/chromium")
+    hub["playwright"]("install")
+    assert all("install" not in c for c in calls)
+    calls.clear()
+    hub["playwright"]("status")
+    assert all(c[0] == "node" for c in calls)
+    assert calls[-1][-1] == "--check"

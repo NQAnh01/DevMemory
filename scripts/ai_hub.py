@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -189,15 +190,57 @@ def uninstall():
         print("Không xóa các mục bạn đã sửa:\n" + "\n".join(f"- {k}" for k in kept))
 
 
+def playwright(command):
+    """Keep the locked browser runtime separate from all managed skill copies."""
+    skill = HUB / "skills" / "playwright-skill"
+    node = shutil.which("node")
+    version_check = "process.exit(Number(process.versions.node.split('.')[0]) < 20 ? 1 : 0)"
+    if not node or subprocess.run([node, "-e", version_check]).returncode:
+        sys.exit("Playwright requires Node.js 20 or later.")
+    lock = json.loads((skill / "package-lock.json").read_text(encoding="utf-8"))
+    version = lock["packages"]["node_modules/playwright"]["version"]
+    runtime = HOME / ".cache" / "ai-hub" / "playwright" / version
+    if command == "install":
+        npm = shutil.which("npm")
+        if not npm:
+            sys.exit("Install npm to set up Playwright.")
+        runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cli = runtime / "node_modules" / "playwright" / "cli.js"
+        manifests = ("package.json", "package-lock.json")
+        if not cli.is_file() or any(
+            not (runtime / name).is_file() or (runtime / name).read_bytes() != (skill / name).read_bytes()
+            for name in manifests
+        ):
+            for name in manifests:
+                shutil.copy2(skill / name, runtime / name)
+            subprocess.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=runtime, check=True)
+        if not os.environ.get("PW_EXECUTABLE_PATH"):
+            subprocess.run([node, str(cli), "install", "chromium"], cwd=runtime, check=True)
+    subprocess.run([node, str(skill / "run.js"), "--check"], cwd=skill, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["install", "status", "uninstall"])
     parser.add_argument("--agent", nargs="+", choices=list(AGENTS), default=list(AGENTS))
+    parser.add_argument(
+        "--with-playwright",
+        action="store_true",
+        help="Install or check the shared Playwright and Chromium runtime.",
+    )
     args = parser.parse_args()
+    if args.with_playwright and args.command == "uninstall":
+        parser.error("--with-playwright supports install and status only")
     if args.command == "uninstall":
         uninstall()
         return
-    sys.exit(int((install if args.command == "install" else status)(args.agent)))
+    problem = (install if args.command == "install" else status)(args.agent)
+    if args.with_playwright:
+        try:
+            playwright(args.command)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            sys.exit(f"Playwright setup or check failed. {exc}")
+    sys.exit(int(problem))
 
 
 if __name__ == "__main__":

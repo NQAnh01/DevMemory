@@ -1,64 +1,64 @@
 ---
 name: mysql
-description: Thiết kế, viết và tối ưu cơ sở dữ liệu MySQL trong dự án Laravel, gồm migration, index, truy vấn Eloquent, truy vấn chậm, transaction và khóa. Dùng khi tạo hoặc sửa bảng, viết truy vấn, hoặc điều tra truy vấn chậm, deadlock, dữ liệu sai trên MySQL.
+description: Design, implement, and optimize MySQL databases in Laravel projects. Cover migrations, indexes, Eloquent queries, slow queries, transactions, and locks. Use when creating or changing tables, writing queries, or investigating slow queries, deadlocks, or incorrect data in MySQL.
 ---
 
-# MySQL với Laravel
+# MySQL with Laravel
 
-## An toàn trước tiên
+## Safety first
 
-- Xác định đang kết nối vào đâu trước khi chạy lệnh: máy cá nhân, thử nghiệm hay hệ thống thật. Không rõ thì hỏi.
-- Mặc định chỉ chạy lệnh đọc: `SELECT`, `SHOW`, `EXPLAIN`. Thêm `LIMIT` khi xem dữ liệu.
-- Hỏi trước khi chạy `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`, `TRUNCATE` hoặc `php artisan migrate`. Không chạy `migrate:fresh`, `migrate:refresh` hay `db:wipe` khi chưa được yêu cầu rõ.
-- `EXPLAIN ANALYZE` chạy thật câu truy vấn. Chỉ dùng với `SELECT`, và cẩn thận với câu nặng.
-- Dùng kết nối có sẵn của dự án. Không in mật khẩu, không đặt mật khẩu trong dòng lệnh, không chép dữ liệu khách hàng vào báo cáo.
+- Identify the environment before running commands. Confirm whether the connection points to a local, test, or production database. Ask if unsure.
+- Default to read-only commands such as `SELECT`, `SHOW`, and `EXPLAIN`. Use `LIMIT` when inspecting data.
+- Ask before running `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`, `TRUNCATE`, or `php artisan migrate`. Run `migrate:fresh`, `migrate:refresh`, or `db:wipe` only when explicitly requested.
+- `EXPLAIN ANALYZE` executes the query. Use it only with `SELECT` and exercise caution with expensive queries.
+- Use the project's existing connection. Never print passwords, put them on the command line, or copy customer data into reports.
 
-## Các bước
+## Steps
 
-1. **Xem phiên bản:** `SELECT VERSION();` và phiên bản Laravel trong `composer.lock`. MySQL 5.7, MySQL 8 và MariaDB khác nhau nhiều.
-2. **Xem cấu trúc thật** bằng `SHOW CREATE TABLE` và `SHOW INDEX`. Migration có thể khác cơ sở dữ liệu đang chạy.
-3. **Đọc tài liệu liên quan** trong bảng cuối, chỉ mở phần cần.
-4. **Đề xuất thay đổi nhỏ nhất** kèm bằng chứng và cách quay lại.
-5. **So sánh trước và sau** bằng `EXPLAIN` với dữ liệu đủ lớn.
+1. **Check versions.** Run `SELECT VERSION();` and check the Laravel version in `composer.lock`. MySQL 5.7, MySQL 8, and MariaDB differ significantly.
+2. **Inspect the live schema** with `SHOW CREATE TABLE` and `SHOW INDEX`. The deployed database may differ from the migrations.
+3. **Read the relevant references** in the final table. Open only what you need.
+4. **Propose the smallest change** and include supporting evidence and a rollback plan.
+5. **Compare query plans before and after** using `EXPLAIN` on a sufficiently large dataset.
 
-## Migration
+## Migrations
 
-- Tạo migration mới, không sửa migration đã chạy trên môi trường khác. Viết `down()` hoặc nói rõ vì sao không quay lại được.
-- MySQL tự chốt sau mỗi lệnh đổi cấu trúc. Migration lỗi giữa chừng sẽ không tự hoàn tác, nên mỗi migration chỉ đổi một việc.
-- Bảng lớn: kiểm tra thao tác có khóa bảng không trước khi chạy trên hệ thống thật.
-- Đổi hoặc xóa cột đang dùng: thêm cột mới, chuyển dữ liệu và mã, rồi xóa cột cũ ở lần triển khai sau.
-- Laravel cũ hơn 11 có thể cần `doctrine/dbal` khi đổi kiểu cột. Kiểm tra trước khi dùng `change()`, và ghi lại đủ thuộc tính như `nullable`, `default`.
+- Create a new migration. Leave migrations that have already run in another environment unchanged. Implement `down()` or explain why rollback is impossible.
+- MySQL implicitly commits schema changes. If a migration fails partway through, earlier changes can persist. Keep each migration focused on one change.
+- For large tables, check whether the operation locks the table before running it in production.
+- To replace or remove a column still in use, add the new column, migrate the data and code, then drop the old column in a later deployment.
+- Laravel versions before 11 may require `doctrine/dbal` for column type changes. Check before using `change()` and restate all modifiers you want to retain, including `nullable` and `default`.
 
-## Truy vấn trong Laravel
+## Laravel queries
 
-- Dùng `with()` để tránh truy vấn lặp theo từng dòng. Chỉ lấy cột cần dùng.
-- Không bọc hàm quanh cột có index. Thay `whereDate('created_at', $d)` bằng khoảng thời gian `>=` và `<` khi bảng lớn.
-- Index nhiều cột: cột so sánh bằng đặt trước, cột khoảng hoặc sắp xếp đặt sau.
-- Xử lý nhiều dòng bằng `chunkById()`. Không dùng `chunk()` khi đang sửa chính cột dùng để lọc.
-- Truyền giá trị qua tham số. Không ghép biến vào `DB::raw`, `whereRaw` hay `orderByRaw`. Tên cột do người dùng chọn phải nằm trong danh sách cho phép.
-- `update()` và `delete()` trên truy vấn không kích hoạt event của Model.
+- Use `with()` to avoid per-row queries. Select only the columns you need.
+- Avoid wrapping indexed columns in functions. On large tables, replace `whereDate('created_at', $d)` with a time range using `>=` and `<`.
+- For composite indexes, put equality columns first, followed by range or sort columns.
+- Process large batches with `chunkById()`. Avoid `chunk()` when modifying the column used to filter rows.
+- Bind values as parameters. Never concatenate variables into `DB::raw`, `whereRaw`, or `orderByRaw`. Check user-selected column names against an allowlist.
+- Query-level `update()` and `delete()` operations bypass model events.
 
-## Transaction và khóa
+## Transactions and locks
 
-- Bọc các thay đổi phải đi cùng nhau trong `DB::transaction()`. Không gọi API ngoài hoặc gửi mail bên trong.
-- Với tồn kho, số dư hoặc số thứ tự: dùng `lockForUpdate()` bên trong transaction, hoặc cập nhật có điều kiện như `where('qty', '>=', $n)->decrement('qty', $n)` rồi kiểm tra số dòng đã đổi.
-- Khóa các dòng theo cùng một thứ tự để giảm deadlock. `DB::transaction($fn, 3)` thử lại khi gặp deadlock.
-- Đẩy job sau khi transaction đã chốt. Dùng `afterCommit` nếu phiên bản Laravel hỗ trợ.
+- Wrap changes that must succeed together in `DB::transaction()`. Keep external API calls and email delivery outside the transaction.
+- For inventory, balances, or sequence numbers, use `lockForUpdate()` inside a transaction or a conditional update such as `where('qty', '>=', $n)->decrement('qty', $n)` and check the affected row count.
+- Lock rows in a consistent order to reduce deadlocks. `DB::transaction($fn, 3)` retries on deadlock.
+- Dispatch jobs after the transaction commits. Use `afterCommit` when the Laravel version supports it.
 
-## Tiếng Việt
+## Vietnamese text
 
-- Dùng `utf8mb4` cho cơ sở dữ liệu, bảng và kết nối.
-- Kiểu so sánh có đuôi `_ai_ci` coi "ban" và "bàn" là giống nhau. Điều này tiện khi tìm kiếm, nhưng có thể làm index duy nhất báo trùng. Thử với dữ liệu thật trước khi chọn.
-- `utf8mb4_0900_*` chỉ có từ MySQL 8. Giữ cùng kiểu so sánh giữa các cột dùng để nối bảng.
+- Use `utf8mb4` for the database, tables, and connection.
+- Collations ending in `_ai_ci` treat “ban” and “bàn” as equal. This helps with search but can cause duplicate-key errors on unique indexes. Test with representative data before choosing a collation.
+- `utf8mb4_0900_*` collations require MySQL 8 or later. Use consistent collations for columns joined across tables.
 
-## Tài liệu chi tiết
+## References
 
-| Chủ đề | Tệp trong `references/` |
+| Topic | Files in `references/` |
 |---|---|
-| Khóa chính, kiểu dữ liệu, bộ ký tự, JSON | `primary-keys.md`, `data-types.md`, `character-sets.md`, `json-column-patterns.md` |
-| Index | `composite-indexes.md`, `covering-indexes.md`, `fulltext-indexes.md`, `index-maintenance.md` |
-| Truy vấn chậm | `explain-analysis.md`, `query-optimization-pitfalls.md`, `n-plus-one.md` |
-| Transaction và khóa | `isolation-levels.md`, `deadlocks.md`, `row-locking-gotchas.md` |
-| Vận hành | `online-ddl.md`, `connection-management.md`, `replication-lag.md`, `partitioning.md` |
+| Primary keys, data types, character sets, JSON | `primary-keys.md`, `data-types.md`, `character-sets.md`, `json-column-patterns.md` |
+| Indexes | `composite-indexes.md`, `covering-indexes.md`, `fulltext-indexes.md`, `index-maintenance.md` |
+| Slow queries | `explain-analysis.md`, `query-optimization-pitfalls.md`, `n-plus-one.md` |
+| Transactions and locks | `isolation-levels.md`, `deadlocks.md`, `row-locking-gotchas.md` |
+| Operations | `online-ddl.md`, `connection-management.md`, `replication-lag.md`, `partitioning.md` |
 
-Các tệp trong `references/` lấy từ [planetscale/database-skills](https://github.com/planetscale/database-skills) (MIT), đã bỏ phần riêng cho dịch vụ PlanetScale.
+The files in `references/` come from [planetscale/database-skills](https://github.com/planetscale/database-skills) (MIT), with PlanetScale-specific guidance removed.

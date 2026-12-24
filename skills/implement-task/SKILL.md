@@ -1,27 +1,27 @@
 ---
 name: implement-task
-description: Viết mã cho đúng một task theo kế hoạch đã duyệt, giữ thay đổi trong phạm vi và không commit. Dùng khi người dùng nói "làm task 01", "code đi", "làm task tiếp theo".
+description: Implement one task from the approved plan, stay within scope, and leave changes uncommitted. Use when the user asks to implement a numbered task, start coding, or work on the next task.
 ---
 
-# Viết mã cho một task
+# Implement one task
 
-Bước 5 của quy trình.
+Step 5 of the workflow.
 
-## Các bước
+## Steps
 
-1. **Chọn task.** Dùng task người dùng nêu. Nếu nói "tiếp theo", chọn task có số nhỏ nhất chưa làm và các task phụ thuộc đã xong. Nói tên task trước khi bắt đầu.
-2. **Đọc** tệp task, `plan.md` và mã liên quan. Task nhỏ không có tệp thì dùng yêu cầu trong cuộc trò chuyện.
-3. **Kiểm tra trạng thái ban đầu.** Chạy `git status` và ghi nhận thay đổi có sẵn của người dùng để không đụng vào.
-4. **Viết mã** theo từng phần nhỏ, theo mẫu của dự án. Sau mỗi phần, chạy kiểm tra nhanh nhất hiện có như kiểm tra kiểu, lint hoặc biên dịch.
-5. **Tự đọc lại** `git diff`. Bỏ mã thừa, nhật ký gỡ lỗi và thay đổi ngoài phạm vi.
-6. **Cập nhật** trạng thái task thành "Chờ kiểm thử".
-7. **Báo lại** các tệp đã sửa, rồi chuyển sang `test-task`. Không báo hoàn thành ở bước này.
+1. **Choose the task.** Use the task the user specifies. For “next”, choose the lowest-numbered unstarted task whose prerequisites are complete. State the task name before starting.
+2. **Read** the task file, `plan.md`, and the relevant code. For small tasks without a file, use the request in the conversation.
+3. **Check the starting state.** Run `git status` and note the user's existing changes so you can leave them untouched.
+4. **Implement in small increments.** Follow project patterns. After each increment, run the fastest available check, such as type checking, linting, or a build.
+5. **Review** `git diff`. Remove unnecessary code, debug logging, and unrelated changes you introduced.
+6. **Update** the task status to “Ready for testing”.
+7. **Report** the changed files and proceed to `test-task`. The task is still pending verification.
 
-## Giới hạn
+## Limits
 
-- Mỗi lần chỉ làm một task. Không làm lấn sang task sau.
-- Không commit và không đẩy mã.
-- Khi thực tế khác kế hoạch: khác biệt nhỏ thì chọn cách an toàn và ghi vào mục "Ghi chú". Nếu phải đổi giải pháp, API, dữ liệu hoặc phạm vi, dừng lại và hỏi.
-- Không tự chạy thay đổi cấu trúc dữ liệu trên cơ sở dữ liệu dùng chung. Tạo tệp và để người dùng quyết định.
+- Work on one task at a time. Leave subsequent tasks for later.
+- Never commit or push.
+- If the implementation differs slightly from the plan, choose the safer option and document it under “Notes”. If the approach, API, data, or scope must change, stop and ask.
+- Leave schema changes on shared databases to the user. Prepare the migration file and let the user decide when to run it.
 
-Dựa trên `implement` của Matt Pocock (MIT).
+Based on Matt Pocock's `implement` (MIT).

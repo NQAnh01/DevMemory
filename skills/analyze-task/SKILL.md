@@ -1,48 +1,48 @@
 ---
 name: analyze-task
-description: Phân tích một task hoặc yêu cầu trước khi làm. Đọc mã liên quan, tách điều đã rõ và chưa rõ, đánh giá mức độ và chọn quy trình phù hợp. Dùng khi người dùng đưa yêu cầu mới, mô tả chức năng, dán nội dung ticket hoặc nói "phân tích task này".
+description: Analyze a task or request before starting work. Inspect the code, separate known facts from open questions, assess the scope, and choose a workflow. Use when the user submits a new request, describes a feature, pastes a ticket, or asks for a task analysis.
 ---
 
-# Phân tích task
+# Analyze a task
 
-Bước 1 của quy trình. Chỉ đọc và phân tích, không sửa mã.
+Step 1 of the workflow. Read and analyze the code without modifying it.
 
-## Các bước
+## Steps
 
-1. **Đọc yêu cầu.** Đọc hết nội dung, ảnh và tài liệu được đưa. Viết lại mục tiêu trong một hoặc hai câu: ai cần gì, để làm gì.
-2. **Đọc mã liên quan.** Tìm màn hình, API, lớp xử lý và bảng dữ liệu bị ảnh hưởng. Tìm chức năng tương tự đã có để theo cùng cách làm. Với dự án Laravel, dùng `api-standard` để tìm nơi gọi và danh sách tệp cần sửa.
-3. **Tách rõ và chưa rõ.** Điều tìm được trong mã thì tự tìm. Chỉ đưa vào "Chưa rõ" những quyết định thuộc về người dùng.
-4. **Chọn mức** theo bảng dưới.
-5. **Lưu** vào `.scratch/<tên-task>/analysis.md`. Mức nhỏ thì trình bày trong câu trả lời, không cần tạo tệp.
-6. **Dừng lại**, trừ khi đang chạy quy trình `doing task`. Báo mục tiêu, mức đã chọn, điều chưa rõ và bước tiếp theo.
+1. **Read the request.** Review all supplied text, images, and documents. In one or two sentences, state who needs what and why.
+2. **Inspect the relevant code.** Identify the affected screens, APIs, application classes, and database tables. Look for similar features and follow their patterns. For Laravel projects, use `api-standard` to find callers and list the files that need changes.
+3. **Separate facts from open questions.** Find answers in the code whenever possible. Reserve “Open questions” for decisions the user needs to make.
+4. **Choose a size** using the table below.
+5. **Save the analysis** in `.scratch/<task-name>/analysis.md`. For a small task, include it in your reply without creating a file.
+6. **Stop** unless you are running the `doing task` workflow. Report the goal, the chosen size, open questions, and the next step.
 
-## Chọn mức
+## Choose a size
 
-| Mức | Dấu hiệu | Các bước tiếp theo |
+| Size | Indicators | Next steps |
 |---|---|---|
-| Nhỏ | Một chỗ sửa, kết quả rõ ràng | `implement-task` → `test-task` → `review-changes` |
-| Vừa | Vài tệp, cách làm đã có mẫu trong dự án | `make-plan` → `implement-task` → `test-task` → `review-changes` |
-| Lớn | Nhiều quyết định mở, đổi dữ liệu hoặc API, hoặc trải nhiều dự án | `grill-me` (hoặc `grilling`) → `make-plan` → `split-tasks` → từng task: `implement-task` → `test-task` → `review-changes` |
+| Small | One change in one place with a clear outcome | `implement-task` → `test-task` → `review-changes` |
+| Medium | A few files and an established pattern in the project | `make-plan` → `implement-task` → `test-task` → `review-changes` |
+| Large | Multiple open decisions, changes to data or APIs, or work across several projects | `grill-me` (or `grilling`) → `make-plan` → `split-tasks` → repeat `implement-task` → `test-task` → `review-changes` for each task |
 
-Phân vân giữa hai mức thì chọn mức cao hơn. Người dùng có thể đổi mức.
+When in doubt, choose the larger size. The user may change it.
 
-## Thư mục `.scratch`
+## The `.scratch` directory
 
-- Đặt `<tên-task>` bằng chữ thường không dấu, nối bằng gạch ngang, ví dụ `nhap-hang-qr`.
-- Thư mục này chứa ghi chép tạm, không commit. Nếu `git status` hiện `.scratch/`, nhắc người dùng thêm vào `.git/info/exclude`.
-- Khi task trải trên nhiều repo, lưu ở repo đang mở phiên và ghi rõ từng phần thuộc repo nào.
+- Use lowercase, unaccented words separated by hyphens for `<task-name>`, for example `qr-stock-receipt`.
+- Keep temporary notes here and never commit them. If `git status` shows `.scratch/`, remind the user to add it to `.git/info/exclude`.
+- For tasks spanning multiple repositories, save the notes in the repository where the session is open and identify which repository each part belongs to.
 
-## Mẫu `analysis.md`
+## Template for `analysis.md`
 
 ```markdown
-# <Tên task>
-**Mức:** Nhỏ / Vừa / Lớn, vì ...
+# <Task name>
+**Size** — Small / Medium / Large, because ...
 
-## Mục tiêu
-## Hiện trạng
-Các phần liên quan trong mã, kèm đường dẫn tệp
-## Phạm vi ảnh hưởng
-## Đã rõ
-## Chưa rõ
-## Rủi ro
+## Goal
+## Current behavior
+Relevant code and file paths
+## Impact
+## Known facts
+## Open questions
+## Risks
 ```

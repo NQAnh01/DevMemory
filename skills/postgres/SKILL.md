@@ -1,67 +1,67 @@
 ---
 name: postgres
-description: Thiết kế, viết và tối ưu cơ sở dữ liệu PostgreSQL, gồm migration, index, truy vấn, transaction, khóa và khác biệt so với MySQL khi dùng Laravel. Dùng khi tạo hoặc sửa bảng, viết truy vấn, điều tra truy vấn chậm hoặc chuyển mã từ MySQL sang PostgreSQL.
+description: Design, implement, and optimize PostgreSQL databases. Cover migrations, indexes, queries, transactions, locks, and differences from MySQL in Laravel. Use when creating or changing tables, writing queries, investigating slow queries, or porting MySQL code to PostgreSQL.
 ---
 
 # PostgreSQL
 
-## An toàn trước tiên
+## Safety first
 
-- Xác định đang kết nối vào đâu trước khi chạy lệnh: máy cá nhân, thử nghiệm hay hệ thống thật. Không rõ thì hỏi.
-- Mặc định chỉ đọc. Khi tra cứu bằng `psql`, dùng `BEGIN READ ONLY;` rồi `ROLLBACK;`. Thêm `LIMIT` khi xem dữ liệu.
-- Hỏi trước khi chạy lệnh ghi, đổi cấu trúc, `VACUUM FULL`, `REINDEX` hoặc migration.
-- `EXPLAIN ANALYZE` chạy thật câu truy vấn. Chỉ dùng với `SELECT`, và cẩn thận với câu nặng.
-- Dùng kết nối có sẵn của dự án. Không in mật khẩu, không đặt mật khẩu trong dòng lệnh, không chép dữ liệu khách hàng vào báo cáo.
+- Identify the environment before running commands. Confirm whether the connection points to a local, test, or production database. Ask if unsure.
+- Default to read-only operations. In `psql`, start the inspection with `BEGIN READ ONLY;` and finish with `ROLLBACK;`. Use `LIMIT` when inspecting data.
+- Ask before running writes, schema changes, `VACUUM FULL`, `REINDEX`, or migrations.
+- `EXPLAIN ANALYZE` executes the query. Use it only with `SELECT` and exercise caution with expensive queries.
+- Use the project's existing connection. Never print passwords, put them on the command line, or copy customer data into reports.
 
-## Các bước
+## Steps
 
-1. **Xem phiên bản và schema:** `SELECT version();`, `SHOW search_path;`.
-2. **Xem cấu trúc thật** bằng `\d+ ten_bang` trong `psql`, hoặc bảng `pg_indexes` và `information_schema.columns`.
-3. **Đọc tài liệu liên quan** trong bảng cuối, chỉ mở phần cần.
-4. **Đề xuất thay đổi nhỏ nhất** kèm bằng chứng và cách quay lại.
-5. **So sánh trước và sau** bằng `EXPLAIN (ANALYZE, BUFFERS)` trên môi trường phù hợp.
+1. **Check the version and schema search path.** Run `SELECT version();` and `SHOW search_path;`.
+2. **Inspect the actual schema** with `\d+ table_name` in `psql` or query `pg_indexes` and `information_schema.columns`.
+3. **Read the relevant references** in the final table. Open only what you need.
+4. **Propose the smallest change** and include supporting evidence and a rollback plan.
+5. **Compare query plans before and after** using `EXPLAIN (ANALYZE, BUFFERS)` in a suitable environment.
 
-## Migration
+## Migrations
 
-- Phần lớn lệnh đổi cấu trúc nằm được trong transaction và hoàn tác được khi lỗi.
-- Tạo index trên bảng lớn bằng `CREATE INDEX CONCURRENTLY`. Lệnh này không chạy trong transaction, nên migration Laravel cần `public $withinTransaction = false;`. Nếu lệnh thất bại, xóa index không hợp lệ trước khi thử lại.
-- Đặt `lock_timeout` ngắn trước khi đổi cấu trúc bảng đang dùng nhiều.
-- Khóa ngoại không tự tạo index. Thêm index cho cột khóa ngoại khi cần nối bảng hoặc xóa dòng cha.
-- Thêm ràng buộc cho bảng lớn bằng `NOT VALID`, rồi chạy `VALIDATE CONSTRAINT`.
+- Most schema changes can run inside a transaction and roll back on failure.
+- Use `CREATE INDEX CONCURRENTLY` for large tables. It must run outside a transaction, so set `public $withinTransaction = false;` in the Laravel migration. If the command fails, drop any invalid index before retrying.
+- Set a short `lock_timeout` before altering a busy table.
+- PostgreSQL does not automatically index referencing foreign key columns. Add indexes when needed for joins or parent row deletions.
+- For large tables, add supported constraints with `NOT VALID` and then run `VALIDATE CONSTRAINT`.
 
-## Khác biệt với MySQL
+## Differences from MySQL
 
-| Chủ đề | PostgreSQL |
+| Topic | PostgreSQL behavior |
 |---|---|
-| Tìm chữ | `LIKE` phân biệt hoa thường. Dùng `ILIKE` khi không cần phân biệt |
-| Dấu tiếng Việt | Mặc định phân biệt dấu. Có thể dùng extension `unaccent` |
-| Tên bảng, cột | Tên không có ngoặc kép bị đổi thành chữ thường. Nên đặt tên chữ thường |
-| Ngoặc | Chuỗi dùng `'...'`, tên dùng `"..."`, không dùng dấu huyền |
-| `GROUP BY` | Mọi cột không tính gộp phải nằm trong `GROUP BY`, hoặc phụ thuộc khóa chính đã có trong đó |
-| Đúng, sai | Có kiểu `boolean` riêng, không so sánh với `1` và `0` |
-| Thêm hoặc cập nhật | `INSERT ... ON CONFLICT`, cần ràng buộc duy nhất |
-| Số tự tăng | Sau khi nhập dữ liệu kèm `id`, phải cập nhật lại sequence |
-| Lỗi trong transaction | Một câu lỗi làm các câu sau đều lỗi cho đến khi hoàn tác. Dùng savepoint nếu cần tiếp tục |
-| Thứ tự kết quả | Không có `ORDER BY` thì không bảo đảm thứ tự. `NULL` đứng cuối khi sắp tăng dần |
+| Text search | `LIKE` is case-sensitive. Use `ILIKE` for case-insensitive matching |
+| Vietnamese accents | Comparisons distinguish accents by default. The `unaccent` extension can remove them |
+| Table and column names | PostgreSQL folds unquoted identifiers to lowercase. Prefer lowercase names |
+| Quoting | Use `'...'` for strings and `"..."` for identifiers. Avoid backticks |
+| `GROUP BY` | Include each nonaggregated column in `GROUP BY` unless it depends on a primary key already in the grouping |
+| Boolean values | Use the dedicated `boolean` type. Avoid comparisons with `1` or `0` |
+| Upserts | `INSERT ... ON CONFLICT` needs a matching uniqueness constraint for the conflict key |
+| Auto-incrementing IDs | Reset the sequence after importing explicit `id` values |
+| Transaction errors | After a statement fails, subsequent statements fail until rollback. Use a savepoint if work must continue |
+| Result order | Only `ORDER BY` guarantees ordering. `NULL` sorts last by default in ascending order |
 
-Mã Laravel dùng chung cho hai hệ quản trị: tránh `DB::raw` khi Eloquent làm được. Nếu bắt buộc, kiểm tra trên cả hai.
+For Laravel code shared by both engines, use Eloquent whenever it can express the query. If `DB::raw` is necessary, test it on both engines.
 
-## Truy vấn và transaction
+## Queries and transactions
 
-- Dùng `with()` để tránh truy vấn lặp. Truyền giá trị qua tham số, không ghép chuỗi.
-- Giữ transaction ngắn, không gọi API ngoài bên trong. Transaction để treo sẽ cản việc dọn dữ liệu cũ.
-- Dùng `lockForUpdate()` bên trong transaction cho tồn kho, số dư hoặc số thứ tự, và khóa theo cùng một thứ tự.
+- Use `with()` to avoid repeated queries. Bind values as parameters and avoid string concatenation.
+- Keep transactions short and external API calls outside them. Idle transactions can prevent cleanup of old row versions.
+- For inventory, balances, and sequence numbers, use `lockForUpdate()` inside a transaction and lock rows in a consistent order.
 
-## Tài liệu chi tiết
+## References
 
-| Chủ đề | Tệp trong `references/` |
+| Topic | Files in `references/` |
 |---|---|
-| Index và truy vấn | `query-*.md`, `monitor-explain-analyze.md`, `monitor-pg-stat-statements.md` |
-| Thiết kế bảng | `schema-*.md`, `advanced-jsonb-indexing.md` |
-| Khóa và transaction | `lock-*.md` |
-| Đọc, ghi dữ liệu | `data-*.md`, `advanced-full-text-search.md` |
-| Kết nối | `conn-*.md` |
-| Quyền | `security-*.md` |
-| Dọn dẹp, thống kê | `monitor-vacuum-analyze.md` |
+| Indexes and queries | `query-*.md`, `monitor-explain-analyze.md`, `monitor-pg-stat-statements.md` |
+| Table design | `schema-*.md`, `advanced-jsonb-indexing.md` |
+| Locks and transactions | `lock-*.md` |
+| Reading and writing data | `data-*.md`, `advanced-full-text-search.md` |
+| Connections | `conn-*.md` |
+| Permissions | `security-*.md` |
+| Maintenance and statistics | `monitor-vacuum-analyze.md` |
 
-Các tệp trong `references/` lấy từ [supabase/agent-skills](https://github.com/supabase/agent-skills) (MIT). Ghi chú riêng cho Supabase chỉ áp dụng khi dự án dùng dịch vụ đó.
+The files in `references/` come from [supabase/agent-skills](https://github.com/supabase/agent-skills) (MIT). Supabase-specific notes apply only to projects using that service.

@@ -1,93 +1,95 @@
 ---
 name: api-standard
-description: Tra cứu API Laravel và giao diện Vue để biết một hàm, đường dẫn API hoặc bảng dữ liệu được gọi ở đâu, từ đó lập danh sách tệp cần sửa. Dùng khi người dùng hỏi "hàm này gọi ở đâu", "sửa chỗ này ảnh hưởng gì", "cần sửa những file nào", hoặc trước khi đổi route, controller, service, model hay dữ liệu trả về.
+description: Trace functions, API routes, and database tables across a Laravel API and Vue frontend to identify affected files. Use when the user asks where something is called, what a change affects, or which files need edits. Also use before changing a route, controller, service, model, or response payload.
 ---
 
-# Tra cứu API và phạm vi ảnh hưởng
+# Trace API calls and assess the impact of a change
 
-Chỉ đọc mã và báo cáo. Kết quả dùng làm đầu vào cho `analyze-task`, `make-plan` hoặc `implement-task`.
+Read the code and report findings only. Use the results as input for `analyze-task`, `make-plan`, or `implement-task`.
 
-## 1. Tìm điểm bắt đầu
+## 1. Find a starting point
 
-Chạy `scripts/trace.py` trong thư mục của skill này. Thêm `--root` cho từng repo, vì API và giao diện có thể nằm riêng.
+Run `scripts/trace.py` from this skill's directory. Supply one `--root` per repository because the API and UI may live in separate repositories.
 
 ```bash
-python3 <thư-mục-skill>/scripts/trace.py 'StockService::addStock' --root ../api --root ../client
+python3 <skill-directory>/scripts/trace.py 'StockService::addStock' --root ../api --root ../client
 ```
 
-| Cần tìm | Từ khóa |
+| What to find | Search term |
 |---|---|
-| Nơi gọi một hàm PHP | `StockService::addStock` |
-| Màn hình nào gọi một API | `/api/stock/{id}/cancel` |
-| Nơi dùng một bảng hoặc cột | `stock_items`, `expired_at` |
-| Hàm Vue, tên route, sự kiện, khóa cấu hình | Tên cần tìm |
+| Callers of a PHP method | `StockService::addStock` |
+| Screens that call an API | `/api/stock/{id}/cancel` |
+| References to a table or column | `stock_items`, `expired_at` |
+| Vue functions, route names, events, configuration keys | The name to look up |
 
-Tên quá phổ biến như `store` hoặc `index` thì luôn kèm tên lớp. Nếu máy không có Python, dùng `rg` với cùng từ khóa.
+Always include the class name for common method names such as `store` or `index`. If Python is unavailable, use `rg` with the same search term.
 
-## 2. Lần theo chuỗi gọi
+## 2. Follow the call chain
 
-Mỗi kết quả cho biết nó nằm trong hàm nào. Dùng hàm đó làm từ khóa mới, lặp lại đến khi gặp điểm vào:
+Each result identifies the enclosing function when available. Search for that function next and repeat until you reach an entry point.
 
 ```text
-bảng → Model → Service → Controller → Route → lời gọi trong Vue → màn hình
+table → Model → Service → Controller → Route → Vue API call → screen
 ```
 
-Điểm vào có thể là màn hình, lệnh chạy định kỳ, job, webhook hoặc hệ thống bên ngoài.
+Entry points include screens, scheduled commands, jobs, webhooks, and external systems.
 
-## 3. Kiểm tra kết quả
+## 3. Verify the results
 
-- `định nghĩa`, `chắc chắn`: vẫn mở tệp để hiểu cách dùng.
-- `khả năng cao`, `cần kiểm tra`: phải mở tệp để xác nhận. Loại nếu không đúng lớp.
-- Đường dẫn trong `routes/` thường bị tách bởi `prefix`, `group` hoặc `resource`. Dùng `php artisan route:list` để lấy đường dẫn đầy đủ nếu môi trường chạy được.
+- For `definition` and `confirmed` matches, open the file to understand how the code works.
+- For `likely` and `needs verification` matches, open the file to confirm the reference. Discard matches for the wrong class.
+- Routes in `routes/` often use `prefix`, `group`, or `resource` to compose paths. Run `php artisan route:list` for the full paths when the environment supports it.
 
-Tìm thêm bằng tay các chỗ Laravel gọi gián tiếp, vì tìm theo tên sẽ bỏ sót:
+Name searches can miss indirect Laravel calls. Check these mechanisms manually.
 
-| Cơ chế | Nơi cần xem |
+| Mechanism | Where to look |
 |---|---|
-| Interface gắn với lớp thật | `app/Providers`, tìm `bind(` và `singleton(` |
-| Event, Listener, Observer | `EventServiceProvider`, `::observe(`, `$dispatchesEvents` |
-| Job và lệnh định kỳ | `dispatch(`, `app/Console/Kernel.php`, `routes/console.php` |
-| Route theo tên | `route('...')` |
-| Quan hệ và cột ảo của Model | `with('...')`, `load('...')`, `$appends`, `$casts` |
-| Quyền | `middleware(`, `authorize(`, `can(`, `Policy` |
-| Truy vấn viết tay | `DB::table`, `DB::raw`, `DB::select`, thủ tục và trigger trong cơ sở dữ liệu |
-| Lời gọi API phía Vue | Tệp bọc `axios`, Vuex store, mixin, hằng số chứa đường dẫn |
+| Interface bindings | `app/Providers`, look for `bind(` and `singleton(` |
+| Events, listeners, observers | `EventServiceProvider`, `::observe(`, `$dispatchesEvents` |
+| Jobs and scheduled commands | `dispatch(`, `app/Console/Kernel.php`, `routes/console.php` |
+| Named routes | `route('...')` |
+| Model relationships and virtual attributes | `with('...')`, `load('...')`, `$appends`, `$casts` |
+| Authorization | `middleware(`, `authorize(`, `can(`, `Policy` |
+| Raw queries | `DB::table`, `DB::raw`, `DB::select`, stored procedures, and database triggers |
+| Vue API calls | `axios` wrappers, Vuex stores, mixins, and path constants |
 
-## 4. Xác định tệp cần sửa
+## 4. Identify files that need changes
 
-| Loại thay đổi | Cần xem |
+| Change | Inspect |
 |---|---|
-| Đổi tham số hoặc kiểu trả về của hàm | Mọi nơi gọi, lớp con, interface |
-| Đổi dữ liệu gửi lên | Request kiểm tra dữ liệu, form Vue, kiểm thử |
-| Đổi dữ liệu trả về | Resource, mọi màn hình dùng trường đó, xuất Excel hoặc PDF, hệ thống bên ngoài |
-| Đổi đường dẫn API | Route, lời gọi trong Vue, kiểm thử, webhook |
-| Đổi cột hoặc bảng | Migration, `$fillable`, `$casts`, truy vấn viết tay, báo cáo, seed |
+| Function parameters or return type | All callers, subclasses, and interfaces |
+| Request payload | Request validation, Vue forms, and tests |
+| Response payload | Resources, every screen using the field, Excel or PDF exports, and external systems |
+| API path | Routes, Vue calls, tests, and webhooks |
+| Column or table | Migrations, `$fillable`, `$casts`, raw queries, reports, and seeders |
 
-Với Laravel Mix, sửa mã nguồn trong `resources/`. Không sửa tệp đã biên dịch trong `public/js`, `public/css` hoặc `mix-manifest.json`.
+For Laravel Mix, edit source files in `resources/`. Leave the compiled assets in `public/js` and `public/css` and the generated `mix-manifest.json` unchanged.
 
-## 5. Giữ đúng chuẩn API của dự án
+## 5. Follow the project's API conventions
 
-Mở hai hoặc ba API tương tự trong cùng module và theo đúng cách đặt tên, kiểm tra dữ liệu, kiểm tra quyền, cấu trúc trả về, mã lỗi và phân trang. Dự án làm khác thói quen chung của Laravel thì vẫn theo dự án.
+Inspect two or three similar APIs in the same module. Match their naming, validation, authorization, response format, error codes, and pagination. Follow the project's conventions even when they differ from standard Laravel practice.
 
-Ưu tiên thêm trường mới thay vì đổi hoặc xóa trường cũ. Nếu buộc phải đổi, nêu rõ mọi nơi bị ảnh hưởng và thứ tự triển khai API với giao diện.
+Prefer adding a field over changing or removing an existing one. If a breaking change is unavoidable, list all affected callers and specify the deployment order for the API and UI.
 
-## Mẫu báo cáo
+## Report template
 
 ```markdown
-**Đối tượng:** ...
-**Chuỗi gọi:** màn hình → API → controller → service → bảng
+**Target** — ...
+**Call chain** — screen → API → controller → service → table
 
-### Phải sửa
-| Repo | Tệp:dòng | Lý do |
+### Must change
+| Repository | File:line | Reason |
+|---|---|---|
 
-### Cần kiểm tra
-| Repo | Tệp:dòng | Điều cần xác nhận |
+### Needs verification
+| Repository | File:line | What to verify |
+|---|---|---|
 
-### Không cần sửa
-Nơi có gọi nhưng không bị ảnh hưởng, kèm lý do ngắn
+### No change needed
+List unaffected callers and briefly explain why.
 
-### Chưa tra được
-Lời gọi động, hệ thống bên ngoài hoặc repo chưa có
+### Unresolved
+Dynamic calls, external systems, or unavailable repositories
 ```
 
-Không nói "chỉ có bấy nhiêu nơi gọi" khi chưa xem các cơ chế gọi gián tiếp và đủ các repo liên quan.
+Only claim a complete list of callers after checking indirect calls and all relevant repositories.

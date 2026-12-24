@@ -1,41 +1,41 @@
 ---
 name: test-task
-description: Kiểm thử một task vừa viết xong bằng cách đối chiếu từng tiêu chí hoàn thành, viết bài kiểm thử cần thiết, chạy và báo kết quả thật. Dùng sau implement-task, hoặc khi người dùng nói "test đi", "kiểm thử giúp tôi".
+description: Verify a newly implemented task against each acceptance criterion. Write and run the necessary tests and report actual results. Use after implement-task or when the user asks to test the work.
 ---
 
-# Kiểm thử task
+# Test a task
 
-Bước 6 của quy trình.
+Step 6 of the workflow.
 
-## Các bước
+## Steps
 
-1. **Lấy tiêu chí** từ tệp task hoặc `plan.md`. Không có thì rút ra từ yêu cầu và nêu lại cho người dùng thấy.
-2. **Tìm cách kiểm thử của dự án.** Đọc cấu hình, bài kiểm thử có sẵn và lệnh chạy. Không tự thêm thư viện kiểm thử mới khi chưa hỏi.
-3. **Lập bảng trường hợp:** luồng đúng, dữ liệu sai hoặc rỗng, giá trị ở biên, không có quyền, thao tác lặp. Bỏ trường hợp không liên quan.
-4. **Viết bài kiểm thử** cho phần xử lý quan trọng. Kiểm tra kết quả nhìn từ bên ngoài, không kiểm tra chi tiết bên trong.
-5. **Chạy** bài mới, rồi các bài liên quan, cuối cùng là toàn bộ nếu thời gian cho phép.
-6. **Kiểm tra bằng tay** những phần không tự động được. Nếu không tự làm được, viết từng bước để người dùng làm.
-7. **Cập nhật** ô đánh dấu của các tiêu chí đã đạt. Khi tất cả đạt, đổi trạng thái thành "Chờ review".
+1. **Collect acceptance criteria** from the task file or `plan.md`. If neither provides them, derive them from the request and show them to the user.
+2. **Check how the project runs tests.** Read its configuration, existing tests, and test commands. Ask before adding a new testing library.
+3. **Build a table of test cases.** Cover normal behavior, invalid or empty data, boundary values, missing permissions, and repeated actions. Omit irrelevant cases.
+4. **Write tests** for important logic. Check externally observable outcomes and avoid coupling tests to implementation details.
+5. **Run** the new tests first, then related tests, then the full suite if time permits.
+6. **Check manually** what you cannot automate. If you cannot perform a check yourself, give the user step-by-step instructions.
+7. **Check off** each criterion that passes. When all pass, set the task status to “Ready for review”.
 
-## Khi kiểm thử thất bại
+## When tests fail
 
-- Mã sai thì quay lại `implement-task`. Bài kiểm thử sai thì sửa bài và nói rõ lý do.
-- Không xóa, tắt hoặc nới lỏng bài kiểm thử chỉ để vượt qua.
-- Lỗi đã có từ trước khi làm task thì báo riêng, không tự sửa.
-- Thử hai cách mà vẫn lỗi thì dừng lại, báo những gì đã biết.
+- If the code is wrong, return to `implement-task`. If the test is wrong, correct it and explain why.
+- Never delete, disable, or weaken a test just to make it pass.
+- Report pre-existing failures separately and leave them unchanged.
+- If two approaches fail, stop and report what you have learned.
 
-## Mẫu báo cáo
+## Report template
 
 ```markdown
-**Kết luận:** Đạt / Chưa đạt / Đạt, còn phần cần kiểm tra bằng tay
+**Verdict** — Passed / Failed / Passed with manual checks pending
 
-| Tiêu chí | Cách kiểm tra | Kết quả |
+| Criterion | Check | Result |
 |---|---|---|
 
-**Lệnh đã chạy:** ...
-**Chưa kiểm tra:** ... vì ...
+**Commands run** — ...
+**Unchecked items** — ... because ...
 ```
 
-Chỉ ghi "Đạt" khi đã thật sự chạy hoặc quan sát được.
+Mark a check as “Passed” only after running it or observing the result directly.
 
-Dựa trên `tdd` của Matt Pocock (MIT).
+Based on Matt Pocock's `tdd` (MIT).

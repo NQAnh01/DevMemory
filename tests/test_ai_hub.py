@@ -29,7 +29,7 @@ def test_installs_for_all_agents_and_is_repeatable(tmp_path):
     for folder in (".claude/skills", ".agents/skills", ".gemini/config/skills"):
         assert {p.name for p in (tmp_path / folder).iterdir()} == SKILLS
     text = codex.read_text(encoding="utf-8")
-    assert text.startswith("# Quy tắc của tôi") and text.count("doing task <yêu cầu>") == 1
+    assert text.startswith("# Quy tắc của tôi") and text.count("doing task <request>") == 1
     # Antigravity giới hạn mỗi tệp rules 12.000 ký tự.
     assert len((tmp_path / ".gemini/GEMINI.md").read_text(encoding="utf-8")) < 12_000
 

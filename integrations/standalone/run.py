@@ -8,13 +8,15 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from app.workflow.engine import Engine, require  # noqa: E402
+from app.workflow.engine import Engine, live, require  # noqa: E402
 
 
-def project_key():
+def project_root():
     root = Path.cwd()
     if shutil.which("git"):
         result = subprocess.run(
@@ -22,7 +24,84 @@ def project_key():
         )
         if not result.returncode:
             root = Path(result.stdout.rstrip("\n")).resolve()
-    return hashlib.sha256(os.fsencode(root)).hexdigest()
+    return root
+
+
+def git_label():
+    if not shutil.which("git"):
+        return "—"
+    for args in (["branch", "--show-current"], ["rev-parse", "--short", "HEAD"]):
+        result = subprocess.run(["git", *args], capture_output=True, text=True)
+        if not result.returncode and result.stdout.strip():
+            return result.stdout.strip()
+    return "—"
+
+
+def render(engine, root, run):
+    name = "".join(c if c.isprintable() else "?" for c in root.name)
+    bar = "━" * 32
+    lines = [
+        "🚀 DevAgent | Standalone",
+        bar,
+        f"📂 Project    {name}",
+        f"🌿 Branch     {git_label()}",
+    ]
+    if not run:
+        return "\n".join([*lines, "⚪ No runs in this project"])
+    state = run["state"]
+    status, marker = {
+        "active": ("🟢 Running", "🔄"),
+        "completed": ("✅ Completed", "✅"),
+        "cancelled": ("🛑 Cancelled", "🛑"),
+        "paused": ("⏸️ Paused", "⏸️"),
+        "blocked": ("🔴 Blocked", "🔴"),
+        "awaiting_approval": ("🟡 Awaiting approval", "🟡"),
+    }[state]
+    done = run["index"]
+    total = len(run["steps"])
+    workers = (
+        sum(live(t, time.time()) for t in run["tasks"].values())
+        if state == "active"
+        else 0
+    )
+    limit = 1 if run["mode"] == "guided" else engine.cfg.workers
+    lines.extend(
+        [
+            f"🆔 Run        {run['id']}",
+            f"⚙️ Mode       {run['mode'].capitalize()}",
+            f"{status.split()[0]} Status     {status.split(' ', 1)[1]}",
+            bar,
+        ]
+    )
+    for i, step in enumerate(run["steps"]):
+        icon = "✅" if i < done else marker if i == done else "⬜"
+        lines.append(f"{icon} [{i + 1}/{total}] {step.capitalize()}")
+    lines.extend(
+        ["", f"🤖 Workers    {workers}/{limit}", f"📊 Progress   {done / total:.0%}"]
+    )
+    return "\n".join(lines)
+
+
+def dashboard(engine, project, root, args):
+    previous = None
+    while True:
+        rid = args.run
+        if not rid:
+            with closing(engine.connect()) as db:
+                latest = db.execute(
+                    "SELECT id FROM events WHERE project=? ORDER BY rowid DESC LIMIT 1",
+                    (project,),
+                ).fetchone()
+            rid = latest[0] if latest else ""
+        run = engine.read(project, rid) if rid else None
+        frame = render(engine, root, run)
+        if previous != frame:
+            clear = "\033[2J\033[H" if args.watch and sys.stdout.isatty() else ""
+            print(clear + frame, flush=True)
+            previous = frame
+        if not args.watch:
+            return
+        time.sleep(1)
 
 
 def execute(engine, project, args):
@@ -110,12 +189,20 @@ def main():
         if name == "review":
             part.add_argument("task")
             part.add_argument("decision", choices=["accept", "reject"])
+    board = commands.add_parser("dashboard")
+    board.add_argument("run", nargs="?", default="")
+    board.add_argument("--watch", action="store_true")
     args = parser.parse_args()
     root = Path.home() / ".devagent"
     (root / "data").mkdir(parents=True, exist_ok=True)
+    engine = Engine(root)
+    folder = project_root()
+    project = hashlib.sha256(os.fsencode(folder)).hexdigest()
+    if args.command == "dashboard":
+        return dashboard(engine, project, folder, args)
     print(
         json.dumps(
-            execute(Engine(root), project_key(), args),
+            execute(engine, project, args),
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -125,5 +212,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except KeyboardInterrupt:
+        pass
     except (ValueError, OSError, sqlite3.Error, EOFError) as exc:
         sys.exit(str(exc) or "Cancelled")

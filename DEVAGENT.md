@@ -27,6 +27,18 @@ Nếu đã có môi trường Python 3.12, dùng trực tiếp `.venv312/bin/pyt
 - Khi cần duyệt, đọc kỹ kế hoạch và chạy `~/.devagent/bin/devagent approve ID VERSION` trong terminal tại dự án. Nếu cần review thủ công, kiểm tra diff và test rồi chạy `~/.devagent/bin/devagent review ID VERSION TASK accept` hoặc thay `accept` bằng `reject`. Quay lại chat với `/dev resume ID`. Đây là xác nhận trên cùng tài khoản máy. Dùng MCP nếu cần xác thực người duyệt độc lập.
 - Chạy lại lệnh install để cập nhật. Nếu gặp file tự sửa, trình cài giữ nguyên và báo đường dẫn để bạn đối chiếu. Gỡ riêng bằng `python3.12 scripts/ai_hub.py uninstall --agent standalone`. Dữ liệu, venv và file tự sửa được giữ lại.
 
+### Theo dõi tiến độ
+
+Gõ `/dev status` hoặc `/dev dashboard` để xem bảng của phiên có sự kiện mới nhất trong project. Thêm ID đầy đủ để chọn một phiên cụ thể. Workflow yêu cầu IDE gửi ảnh chụp trạng thái dạng văn bản khi chuyển bước. Khả năng hiển thị giữa lượt phụ thuộc IDE.
+
+Để theo dõi liên tục, mở terminal tại project và chạy trước khi gửi yêu cầu.
+
+```sh
+~/.devagent/bin/devagent dashboard --watch
+```
+
+Dùng `dashboard ID --watch` để cố định phiên. Nhấn Ctrl+C chỉ dừng theo dõi. Bảng kiểm tra mỗi giây, không ghi thêm sự kiện hoặc token usage. Branch là nhánh hiện tại. Mode là luồng thực tế sau khi tự chọn. Progress tính theo số bước đã hoàn tất. Workers đếm task có lease còn hạn, không xác nhận số tiến trình AI. Running là trạng thái đã lưu, không phải tín hiệu IDE còn kết nối.
+
 ## Cài đặt qua DevMemory Server và MCP
 
 1. Chạy DevMemory từ cùng phiên bản mã. Nếu dùng Docker Compose, xây lại image bằng `docker compose up -d --build`. Giữ volume dữ liệu hiện có. Sao lưu trước khi nâng cấp.

@@ -75,6 +75,12 @@ def test_local_workflow(tmp_path):
         assert not p.returncode, p.stderr
         return json.loads(p.stdout)
 
+    def board(*args, cwd=project):
+        return subprocess.check_output(
+            [local / "bin/devagent", "dashboard", *args], cwd=cwd, env=env, text=True
+        )
+
+    assert "No runs" in board()
     r = call("start", "dev", "new feature")
     rid = r["id"]
     assert call("status", cwd=other) == {"runs": []}
@@ -99,8 +105,13 @@ def test_local_workflow(tmp_path):
             r = receipt
 
     send("pause")
+    assert "Paused" in board(rid)
     send("resume")
     for phase in ("context", "explore", "analyze", "clarify", "impact"):
+        if phase == "analyze":
+            output = board(cwd=nested)
+            assert rid in output and "🔄 [3/9] Analyze" in output and "22%" in output
+            assert "No runs" in board(cwd=other)
         assert r["step"] == phase
         send()
     send(
@@ -108,6 +119,7 @@ def test_local_workflow(tmp_path):
         risk="low",
     )
     send("claim", "A")
+    assert "Workers    1/2" in board()
     lease = r["tasks"]["A"]["lease"]
     (nested / "a.py").write_text("def add(a,b): return a+b\nassert add(2,3)==5\n")
 
@@ -143,6 +155,7 @@ def test_local_workflow(tmp_path):
     send(**verify())
     send(revision=proof["revision"])
     assert r["state"] == "completed"
+    assert "100%" in board() and "Completed" in board()
     assert call("history", rid)["events"][0][0] == r["version"]
     assert call("usage", rid)["total"] > 0
     r = call("start", "guided", "manual")
@@ -154,6 +167,7 @@ def test_local_workflow(tmp_path):
         risk="migration",
     )
     assert r["state"] == "awaiting_approval"
+    assert "Awaiting approval" in board()
     send("approve", error="Invalid action")
     call("approve", rid, str(r["version"]), error="Manual terminal")
     import pty

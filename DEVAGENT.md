@@ -74,3 +74,13 @@ echo '{"version":1,"action":"pause","summary":"Pause for handoff"}' | python "$D
 ```
 
 [Chi tiết giao thức](skills/dev/references/protocol.md) · [Quyền và vai trò](skills/dev/references/roles.md) · [Kiểm thử](tests/test_workflow.py)
+
+## Theo dõi token từng bước
+
+Gõ `dev usage <id>`, mở phiên trên trang DevAgent hoặc chạy `python "$D/workflow.py" usage demo RUN_ID`. MCP cung cấp `workflow_usage(project,run)`. Dữ liệu mới được ghi vào bảng workflow_usage trong workflow.db hiện có, không cần xóa DB. Phiên cũ không có số liệu hồi tố.
+
+Bảng cộng token của đối số chuẩn hóa (gồm giá trị mặc định) và kết quả JSON gọn cho từng bước và loại thao tác thành công của workflow_start, workflow_submit và workflow_status có ID. Dùng bộ mã hóa cl100k_base ngoại tuyến. Không lưu bản sao nội dung trao đổi cho việc đo. Không tính JSON-RPC, lượt lỗi, tra cứu chi phí, web, công cụ memory, suy luận model, lịch sử chat, token cache hay lượt của Subagent ngoài MCP. Đây là ước lượng dung lượng trao đổi, không thể dùng để suy ra hóa đơn.
+
+Dùng `--compact` với CLI hoặc `compact=true` với MCP để chỉ nhận bước kế, phiên bản và task đủ điều kiện. Mã lease chỉ xuất hiện lúc claim. Giữ trong phiên của Worker, không ghi vào log chung. Gọi release kèm lease và nội dung bàn giao trước khi đổi Worker. Khi mất mã, chờ hết hạn hoặc nhờ chủ phiên tạm dừng rồi mở lại sau khi kiểm tra workspace.
+
+Khi gọi trực tiếp pytest hoặc python -m pytest qua helper check, công cụ kiểm báo cáo JUnit XML tạm. Nếu có ca bị bỏ qua, helper trả skipped và mã thoát khác 0 dù pytest trả 0. Với runner khác cần đọc kết quả trực tiếp. Bằng chứng được nộp qua MCP vẫn do client cung cấp.

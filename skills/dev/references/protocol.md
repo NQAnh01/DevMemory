@@ -1,5 +1,7 @@
 # MCP protocol
 
+Use compact=true on workflow_start and workflow_submit. A compact receipt includes the next step and eligible IDs. Only claim returns its lease, keep it private in the current session. Use release with the lease and a handoff summary to transfer ownership. On lost lease wait for expiry or have the owner pause and resume after checking the worktree. Full workflow_status is for resume or missing context. Use workflow_usage(project,run) to report sent and received JSON tokens by step at completion or when asked. Never equate this with billed model usage.
+
 All workflow state is visible to project readers. Use sanitized technical summaries only.
 Call workflow_start(project,title,mode) once. Modes dev, guided, quick, analyze, discover, plan, fix, refactor, audit, review, verify.
 workflow_status(project,run,history=true) returns the last 100 events. Empty run lists runs.
@@ -17,3 +19,5 @@ workflow_submit(project,run,version,action,summary,task,data) uses the latest ve
 - pause, cancel (stop), resume (paused only) are owner actions. Stop local workers as well. Before resuming any run recheck project, base, diff, lease and decisions. Never replay uncertain side effects. Implement resumes an executable approved plan. For a completed plan-only run, carry its spec into a new dev run and revalidate.
 
 For multi-task plans include fingerprints from devagent.py snapshot/check in every evidence object, including final integration. Keep all per-path digests unchanged. The last reviewed writer of a path supplies its expected digest. Check the merged files against the original base. For task-local checks use an isolated clean baseline with prerequisites already present, and report only that task's delta. If integrated content differs, fail the relevant task and re-review downstream work. Use workflow.py only when explicitly configured for the same endpoint, never forward secrets from another process.
+
+An existing answer cannot change silently. Resolve contradictory requirements with the user, then submit decision again with replaces equal to the previous confirmed answer. revise keeps prior_specs as history only. On release include what was checked, what remains and blockers in summary. The next claimant receives handoff, never a previous lease.

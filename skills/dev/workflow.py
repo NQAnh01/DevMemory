@@ -59,9 +59,12 @@ def call(tool, arguments):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tool", choices=("start", "status", "history", "submit"))
+    parser.add_argument(
+        "tool", choices=("start", "status", "history", "submit", "usage")
+    )
     parser.add_argument("project")
     parser.add_argument("run", nargs="?")
+    parser.add_argument("--compact", action="store_true")
     args = parser.parse_args()
     payload = {"project": args.project}
     if args.tool in ("submit", "start"):
@@ -69,8 +72,10 @@ def main():
         if not isinstance(data, dict) or {"project", "run"}.intersection(data):
             parser.error("Expected a JSON object without project or run on stdin")
         payload.update(data)
-    if args.tool == "submit" and not args.run:
-        parser.error("submit requires run ID")
+    if args.compact and args.tool != "usage":
+        payload["compact"] = True
+    if args.tool in ("submit", "usage") and not args.run:
+        parser.error("Expected run ID")
     if args.run:
         payload["run"] = args.run
     if args.tool == "history":

@@ -6,3 +6,6 @@ a.flow-card:hover,.flow-card[aria-current]{border-color:#399884;background:#3998
 .flow-detail strong {font-weight:650}
 .flow-detail p {margin:.8rem 0}
 @media(max-width:760px){.flow-layout{display:flex;flex-direction:column-reverse;gap:1rem}}
+.flow-usage{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;margin:12px 0 24px;font-variant-numeric:tabular-nums}
+.flow-usage :is(th,td){padding:.5rem .2rem;text-align:right;border-bottom:1px solid var(--line)}
+.flow-usage :is(th,td):first-child{width:45%;text-align:left}

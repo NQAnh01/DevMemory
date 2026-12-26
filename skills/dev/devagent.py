@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 
 def git(*args):
@@ -97,17 +98,46 @@ def main():
     if args.action == "check":
         if not args.command:
             parser.error("Specify a trusted local command after --")
-        result = subprocess.run(args.command, check=False, stdout=sys.stderr)
+        cmd = args.command
+        is_pytest = Path(cmd[0]).name in ("pytest", "py.test", "pytest.exe") or cmd[
+            1:3
+        ] == ["-m", "pytest"]
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "result.xml"
+            if is_pytest:
+                if any(arg.startswith(("--junitxml", "--junit-xml")) for arg in cmd):
+                    parser.error("DevAgent needs its own pytest XML report")
+                cmd = [*cmd, "--junitxml=" + str(report)]
+            result = subprocess.run(
+                cmd,
+                check=False,
+                stdout=sys.stderr,
+                env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+            )
+            outcome = "failed" if result.returncode else "passed"
+            if is_pytest and not result.returncode:
+                if not report.is_file():
+                    parser.error("Missing pytest evidence")
+                suites = list(ElementTree.parse(report).iter("testsuite"))
+                totals = {
+                    k: sum(int(s.get(k, "0")) for s in suites)
+                    for k in ("tests", "skipped", "failures", "errors")
+                }
+                before["pytest"] = totals
+                if totals["skipped"] or not totals["tests"]:
+                    outcome = "skipped"
+                if totals["failures"] or totals["errors"]:
+                    outcome = "failed"
         after = snapshot(before["base"])
         validate(after)
-        if after != before:
+        if any(before[k] != v for k, v in after.items()):
             parser.error("Workspace changed during verification")
         before.update(
             exit_code=result.returncode,
-            outcome="passed" if result.returncode == 0 else "failed",
+            outcome=outcome,
         )
         print(json.dumps(before))
-        raise SystemExit(result.returncode)
+        raise SystemExit(result.returncode or (0 if outcome == "passed" else 1))
     print(json.dumps(before))
 
 

@@ -34,6 +34,12 @@
 <form method="post" action="/workflows/approve?project={{project|urlencode}}&amp;run={{d.id}}&amp;version={{d.version}}">
 <button>{{'Duyệt và tiếp tục' if vi else 'Approve and continue'}} · v{{d.version}}</button></form>
 {% endif %}
+{% if usage.rows %}
+<h3>{{'Token trao đổi workflow' if vi else 'Workflow payload tokens'}} · {{usage.total}}</h3>
+<small>cl100k_base · {{'Ước lượng JSON, không phải token tính phí' if vi else 'JSON estimate, not billable usage'}}</small>
+<table class="flow-usage"><thead><tr><th>{{'Bước' if vi else 'Step'}}</th><th>{{'Lượt' if vi else 'Calls'}}</th><th>{{'Gửi' if vi else 'Sent'}}</th><th>{{'Nhận' if vi else 'Received'}}</th></tr></thead>
+<tbody>{% for row in usage.rows %}<tr><td>{{row.phase}} / {{row.operation}}</td><td>{{row.calls}}</td><td>{{row.sent}}</td><td>{{row.received}}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
 <h3>{{'Hoạt động' if vi else 'Activity'}}</h3>
 {% for v,at,who,action,task,note in d.events %}<p><strong>{{v}} · {{who}} · {{action}} {{task}}</strong> {{note}}</p>{% endfor %}
 </section>

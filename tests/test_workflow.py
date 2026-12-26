@@ -293,6 +293,129 @@ def test_guided_and_cancellation(engine):
     r = send(e, r, "claim", "A")
     with pytest.raises(ValueError, match="Review"):
         send(e, r, "claim", "B")
+    lease = r["tasks"]["A"]["lease"]
     r = send(e, r, "cancel")
+    assert "lease" not in r["tasks"]["A"]
     with pytest.raises(ValueError, match="Closed"):
-        send(e, r, "submit", "A", lease=r["tasks"]["A"]["lease"], evidence=PROOF)
+        send(e, r, "submit", "A", lease=lease, evidence=PROOF)
+
+
+def test_claim_visibility_and_handoff(engine):
+    r = planned(engine, TASK, dict(TASK, id="B", paths=["src/view.py"]))
+    r = send(engine, r, "claim", "A")
+    token = r["tasks"]["A"]["lease"]
+    assert not r["ready"]
+    assert token not in json.dumps(engine.read("p", r["id"], True))
+    r = send(engine, r, "release", "A", lease=token)
+    assert r["ready"] == ["A", "B"]
+    r = send(engine, r, "claim", "A", actor="new")
+    assert r["tasks"]["A"]["lease"] != token
+    with pytest.raises(ValueError):
+        send(engine, r, "submit", "A", lease=token, evidence=PROOF)
+    handed = send(
+        engine, r, "release", "A", actor="new", lease=r["tasks"]["A"]["lease"]
+    )
+    assert handed["tasks"]["A"]["handoff"] == "checked"
+
+
+def test_token_ledger(engine):
+    from app.workflow.engine import packet_tokens
+
+    req = {"title": "Đánh giá", "mode": "dev"}
+    r = engine.apply("p", "u", "start", summary=req["title"], request=req, compact=True)
+    assert engine.usage("p", r["id"])["total"] == packet_tokens(req) + packet_tokens(r)
+    with pytest.raises(ValueError):
+        engine.usage("other", r["id"])
+    engine.read("p", r["id"], request={"run": r["id"]})
+    rows = engine.usage("p", r["id"])["rows"]
+    assert [row["phase"] for row in rows] == ["start", "context"]
+
+
+def test_cli_skipped_not_passed(tmp_path):
+    helper = Path(__file__).resolve().parents[1] / "skills/dev/devagent.py"
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=dev",
+            "-c",
+            "user.email=dev@example.org",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+    (tmp_path / "test_skip.py").write_text(
+        "import pytest\ndef test_skip(): pytest.skip('no fixture')\n"
+    )
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(helper),
+            "check",
+            "--",
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert json.loads(proc.stdout)["outcome"] == "skipped"
+
+
+def test_decision_override(engine):
+    r = until(engine, start(engine, "dev"), "clarify")
+    r = send(engine, r, "decision", question="Export", answer="CSV")
+    with pytest.raises(ValueError, match="Conflicting"):
+        send(engine, r, "decision", question="Export", answer="JSON")
+    r = send(engine, r, "decision", question="Export", answer="JSON", replaces="CSV")
+    assert r["superseded"][0]["answer"] == "CSV"
+    r = send(engine, r, "revise")
+    assert r["prior_specs"][0]["decisions"] == {"Export": "JSON"}
+
+
+def test_real_worktree(tmp_path):
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=a@example.org",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+        ],
+        cwd=repo,
+        check=True,
+    )
+    helper = Path(__file__).resolve().parents[1] / "skills/dev/devagent.py"
+    import os
+
+    env = {**os.environ, "TMPDIR": str(tmp_path)}
+    worktree = json.loads(
+        subprocess.check_output(
+            [sys.executable, str(helper), "worktree"], cwd=repo, env=env
+        )
+    )
+    other = Path(worktree["path"])
+    (other / "draft").write_text("isolated")
+    assert not (repo / "draft").exists()
+    assert (
+        subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=other, text=True
+        ).strip()
+        == worktree["base"]
+    )

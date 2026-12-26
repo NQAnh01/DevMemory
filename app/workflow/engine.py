@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from ..context import count
 from ..store import clean
 
 
@@ -100,6 +101,7 @@ class Plan(Model):
 
 
 class Answer(Model):
+    replaces: Line | None = None
     question: Line
     answer: Line | None = None
 
@@ -207,14 +209,51 @@ def step(r):
     return r["steps"][r["index"]] if r["index"] < len(r["steps"]) else "completed"
 
 
-def view(r):
-    return dict(
-        r,
-        step=step(r),
-        ready=ready(r["tasks"], int(time.time()))
-        if r["state"] == "active" and step(r) == "execute"
-        else [],
+def packet_tokens(payload):
+    """Measure compact UTF-8 JSON, excluding the RPC envelope and tokenizer metadata."""
+    return count(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def view(r, db, project, workers, claim="", compact=False):
+    # Leases are capabilities. Return only a newly granted one, never siblings.
+    tasks = r["tasks"]
+    now = int(time.time())
+    eligible = []
+    if r["state"] == "active" and step(r) == "execute":
+        candidates = ready(tasks, now)
+        occupied = sum(live(t, now) for t in tasks.values())
+        if (
+            occupied < workers
+            and candidates
+            and not (
+                r["mode"] == "guided"
+                and (occupied or any(t["state"] == "submitted" for t in tasks.values()))
+            )
+        ):
+            scopes = [
+                t["paths"]
+                for (body,) in db.execute(
+                    "SELECT body FROM runs WHERE project=? AND json_extract(body,'$.state')='active'",
+                    (project,),
+                )
+                for t in json.loads(body)["tasks"].values()
+                if live(t, now) or t["state"] == "submitted"
+            ]
+            eligible = [
+                k
+                for k in candidates
+                if not any(overlap(tasks[k]["paths"], p) for p in scopes)
+            ]
+    result = (
+        {k: r[k] for k in ("id", "version", "state", "mode")} if compact else dict(r)
     )
+    result.update(step=step(r), ready=eligible)
+    result["tasks"] = {
+        key: {k: v for k, v in task.items() if k != "lease" or key == claim}
+        for key, task in tasks.items()
+        if not compact or key == claim
+    }
+    return result
 
 
 class Engine:
@@ -223,6 +262,10 @@ class Engine:
         self.path = root / "data" / "workflow.db"
         with closing(self.connect()) as db:
             db.executescript("""
+            CREATE TABLE IF NOT EXISTS workflow_usage(
+              project TEXT, id TEXT, version INTEGER, phase TEXT, operation TEXT,
+              request_tokens INTEGER, response_tokens INTEGER, measured_at INTEGER);
+            CREATE INDEX IF NOT EXISTS usage_by_run ON workflow_usage(project,id,version);
             CREATE TABLE IF NOT EXISTS runs(
               project TEXT, id TEXT, updated INTEGER, body TEXT NOT NULL, PRIMARY KEY(project,id));
             CREATE TABLE IF NOT EXISTS events(
@@ -233,8 +276,47 @@ class Engine:
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
-    def read(self, project, run="", history=False):
+    def usage(self, project, run):
         with closing(self.connect()) as db:
+            self.get(db, project, run)
+            db.row_factory = sqlite3.Row
+            rows = [
+                dict(row)
+                for row in db.execute(
+                    """
+              SELECT phase,operation,count(*) AS calls,sum(request_tokens) AS sent,
+              sum(response_tokens) AS received FROM workflow_usage
+              WHERE project=? AND id=? GROUP BY phase,operation ORDER BY min(rowid)
+              """,
+                    (project, run),
+                )
+            ]
+        return {
+            "encoding": "cl100k_base",
+            "unit": "workflow JSON payload, not model usage",
+            "rows": rows,
+            "total": sum(r["sent"] + r["received"] for r in rows),
+        }
+
+    @staticmethod
+    def record(db, project, phase, action, request, result):
+        if request is not None:
+            db.execute(
+                "INSERT INTO workflow_usage VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    project,
+                    result["id"],
+                    result["version"],
+                    phase,
+                    action,
+                    packet_tokens(request),
+                    packet_tokens(result),
+                    int(time.time()),
+                ),
+            )
+
+    def read(self, project, run="", history=False, request=None, compact=False):
+        with closing(self.connect()) as db, db:
             if not run:
                 return {
                     "runs": [
@@ -254,12 +336,19 @@ class Engine:
                         )
                     ]
                 }
-            r = view(self.get(db, project, run))
+            r = view(
+                self.get(db, project, run),
+                db,
+                project,
+                self.cfg.workers,
+                compact=compact,
+            )
             if history:
                 r["events"] = db.execute(
                     "SELECT version,at,actor,action,task,summary FROM events WHERE project=? AND id=? ORDER BY version DESC LIMIT 100",
                     (project, run),
                 ).fetchall()
+            self.record(db, project, r["step"], "status", request, r)
             return r
 
     @staticmethod
@@ -271,7 +360,18 @@ class Engine:
         return json.loads(row[0])
 
     def apply(
-        self, project, actor, action, run="", version=0, summary="", task="", data=None
+        self,
+        project,
+        actor,
+        action,
+        run="",
+        version=0,
+        summary="",
+        task="",
+        data=None,
+        *,
+        request=None,
+        compact=False,
     ):
         data = {} if data is None else data
         require(
@@ -287,6 +387,7 @@ class Engine:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
+            phase = "start"
             if action == "start":
                 mode = data.get("mode", "dev")
                 require(
@@ -314,6 +415,7 @@ class Engine:
                 }
             else:
                 r = self.get(db, project, run)
+                phase = step(r)
                 require(
                     version == r["version"], "Stale version, refresh workflow_status"
                 )
@@ -341,7 +443,7 @@ class Engine:
                         ]:
                             clean(value)
             body = json.dumps(r, ensure_ascii=False)
-            require(len(body) < 256000, "Run too large")
+            require(len(body) < 256000 or action == "cancel", "Run too large")
             db.execute(
                 "INSERT OR REPLACE INTO runs VALUES(?,?,?,?)", (project, run, now, body)
             )
@@ -349,7 +451,16 @@ class Engine:
                 "INSERT INTO events VALUES(?,?,?,?,?,?,?,?)",
                 (project, run, r["version"], now, actor, action, task, summary),
             )
-            return view(r)
+            result = view(
+                r,
+                db,
+                project,
+                self.cfg.workers,
+                task if action == "claim" else "",
+                compact,
+            )
+            self.record(db, project, phase, action, request, result)
+            return result
 
     def transition(self, db, project, r, actor, action, key, note, d, now):
         tasks = r["tasks"]
@@ -357,6 +468,7 @@ class Engine:
         if phase != "execute" or action not in (
             "claim",
             "renew",
+            "release",
             "submit",
             "review",
             "fail",
@@ -382,6 +494,14 @@ class Engine:
                 and "clarify" in r["steps"]
                 and r["index"] >= r["steps"].index("clarify"),
                 "Restart discovery for a new scope",
+            )
+            r.setdefault("prior_specs", []).append(
+                {
+                    "version": r["version"],
+                    "decisions": r["decisions"],
+                    "plan": r["notes"].get("plan"),
+                    "reason": note,
+                }
             )
             r.update(
                 index=r["steps"].index("clarify"),
@@ -411,6 +531,23 @@ class Engine:
             clean(a.question)
             if a.answer:
                 clean(a.answer)
+            require(
+                a.question in r["decisions"] or len(r["decisions"]) < 64,
+                "Decision limit",
+            )
+            previous = r["decisions"].get(a.question)
+            if previous and previous != a.answer:
+                require(
+                    d.get("replaces") == previous,
+                    "Conflicting answer, explicitly replace the previous decision",
+                )
+                r.setdefault("superseded", []).append(
+                    {
+                        "question": a.question,
+                        "answer": previous,
+                        "version": r["version"],
+                    }
+                )
             r["decisions"][a.question] = a.answer
             return
         if phase == "verify" and action == "fail" and tasks:
@@ -460,6 +597,7 @@ class Engine:
         t = tasks[key]
         t["repairs"] += 1
         t["failure"] = note
+        t.setdefault("failures", []).append(note)
         t["state"] = "ready"
         if t["repairs"] > self.cfg.repairs:
             r["state"] = "blocked"
@@ -472,7 +610,16 @@ class Engine:
             affected.update(more)
         for i in affected:
             tasks[i]["state"] = "ready"
-            for field in ("evidence", "review", "reviewer"):
+            for field in (
+                "evidence",
+                "review",
+                "reviewer",
+                "result",
+                "lease",
+                "until",
+                "review_version",
+                "worker",
+            ):
                 tasks[i].pop(field, None)
 
     def work(self, db, project, r, actor, action, key, note, d, now):
@@ -507,6 +654,19 @@ class Engine:
                 lease=uuid.uuid4().hex,
                 until=now + self.cfg.lease_seconds,
             )
+            return
+        if action == "release":
+            require(
+                t["state"] == "working"
+                and actor == t["worker"]
+                and d.get("lease") == t["lease"]
+                and note,
+                "Invalid release",
+            )
+            t["handoff"] = note
+            t["state"] = "ready"
+            for field in ("lease", "until", "worker"):
+                t.pop(field, None)
             return
         if action == "review":
             require(t["state"] == "submitted" and note, "Review submitted work")

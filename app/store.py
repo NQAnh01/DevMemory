@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .embedding import Encoder
 from .features import CODE, InvalidFeature, catalog, overview, restrict
+from .safety import clean
 
 PAGE_SIZE = 40
 
@@ -31,9 +32,6 @@ STATUSES = {
     "rule": ("draft", "verified"),
 }
 SLUG = r"^[a-z0-9][a-z0-9_-]{0,63}$"
-SECRET = re.compile(
-    r"(?i)\bdm_[\w-]{40,}|-----BEGIN [^\n]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}|\b(?:password|api_key|access_token|secret)\s*[:=]\s*\S+|\bbearer\s+[\w.-]{12,}|\w+://[^\s/]+:[^\s/]+@"
-)
 FOLDERS = {
     "bug": "Bugs",
     "flow": "Flows",
@@ -46,14 +44,6 @@ def slug(value):
     if not re.fullmatch(SLUG, value):
         raise ValueError("ID chỉ gồm a-z, 0-9, gạch ngang và gạch dưới.")
     return value
-
-
-def clean(text):
-    if SECRET.search(text) or "\x00" in text:
-        raise ValueError(
-            "Nội dung có thể chứa thông tin bí mật hoặc ký tự không hợp lệ."
-        )
-    return text
 
 
 class Note(BaseModel):

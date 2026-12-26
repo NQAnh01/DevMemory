@@ -4,27 +4,15 @@ import json
 import re
 import time
 import unicodedata
-from functools import lru_cache
-
-import tiktoken
 
 from .features import TAXONOMY, InvalidFeature, catalog, restrict
 from .store import clean
+from .tokens import count, encoding
 
 DEFAULT_BUDGET = 1200
 MIN_BUDGET = 128
 MAX_BUDGET = 8000
 TTL = 7 * 86400
-
-
-@lru_cache(maxsize=1)
-def encoding():
-    # The wheel includes the hash-checked vocabulary, including in offline Docker.
-    return tiktoken.get_encoding("cl100k_base_offline")
-
-
-def count(text):
-    return len(encoding().encode_ordinary(text))
 
 
 def clip(text, limit):

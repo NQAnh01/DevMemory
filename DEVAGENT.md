@@ -1,8 +1,33 @@
 # DevAgent
 
-Một skill điều phối trong IDE và một engine theo dõi quy trình trên DevMemory. Chạy thử với một yêu cầu khảo sát trước khi cho phép chỉnh sửa.
+Chọn Standalone để điều phối trên máy cá nhân hoặc MCP để dùng bộ nhớ và quyền truy cập của nhóm.
 
-## Cài đặt
+## Antigravity Standalone
+
+Cài một lần từ repo DevMemory trên Linux/macOS với Python 3.11 trở lên. Cần mạng để tải thư viện lần đầu. Trình cài dùng uv nếu có, nếu không dùng venv và pip. Không cần chạy DevMemory Server, cài Codex CLI hay cấu hình MCP.
+
+```sh
+python3.12 scripts/ai_hub.py install --agent standalone
+python3.12 scripts/ai_hub.py status --agent standalone
+```
+
+Nếu đã có môi trường Python 3.12, dùng trực tiếp `.venv312/bin/python` thay cho `python3.12`. Sau khi cài, mở lại Antigravity, chọn thư mục dự án và thử từng yêu cầu trong chat.
+
+```text
+/dev analyze Giải thích luồng đăng nhập, chỉ đọc code
+/dev guided Thêm kiểm tra email và test hồi quy
+/dev status
+/dev resume <ID>
+/dev usage <ID>
+```
+
+- Workflow toàn cục ở `~/.gemini/antigravity/global_workflows/dev.md` và `~/.gemini/config/workflows/dev.md` để hỗ trợ các bố cục cấu hình khác nhau. Nếu thiếu lệnh, kiểm tra mục Workflows → Global trong IDE và xung đột với workflow cùng tên của project. Có thể yêu cầu IDE đọc trực tiếp `~/.devagent/skills/dev/SKILL.md` với chế độ Standalone.
+- Runtime và skills được sao chép vào `~/.devagent`. Không cần kích hoạt venv trong từng project. Kiểm tra từ terminal bằng `~/.devagent/bin/devagent status`. IDE vẫn cần quyền đọc thư mục này và chạy lệnh. Việc phân công subagent phụ thuộc khả năng và quyền của IDE.
+- SQLite lưu phiên ở `~/.devagent/data/workflow.db`, phân biệt theo đường dẫn gốc Git đã chuẩn hóa hoặc thư mục hiện tại nếu không dùng Git. Đổi đường dẫn hay worktree sẽ tạo phạm vi khác. Không đồng bộ lịch sử với server. Chỉ lưu tóm tắt kỹ thuật không chứa bí mật. Mục usage đo JSON theo cl100k_base, không thể hiện số token Gemini tính vào gói Pro.
+- Khi cần duyệt, đọc kỹ kế hoạch và chạy `~/.devagent/bin/devagent approve ID VERSION` trong terminal tại dự án. Nếu cần review thủ công, kiểm tra diff và test rồi chạy `~/.devagent/bin/devagent review ID VERSION TASK accept` hoặc thay `accept` bằng `reject`. Quay lại chat với `/dev resume ID`. Đây là xác nhận trên cùng tài khoản máy. Dùng MCP nếu cần xác thực người duyệt độc lập.
+- Chạy lại lệnh install để cập nhật. Nếu gặp file tự sửa, trình cài giữ nguyên và báo đường dẫn để bạn đối chiếu. Gỡ riêng bằng `python3.12 scripts/ai_hub.py uninstall --agent standalone`. Dữ liệu, venv và file tự sửa được giữ lại.
+
+## Cài đặt qua DevMemory Server và MCP
 
 1. Chạy DevMemory từ cùng phiên bản mã. Nếu dùng Docker Compose, xây lại image bằng `docker compose up -d --build`. Giữ volume dữ liệu hiện có. Sao lưu trước khi nâng cấp.
 2. Kết nối MCP theo [README](README.md). Cấp quyền ghi trên dự án cho tài khoản tạo phiên, kể cả khi chỉ khảo sát vì hệ thống vẫn lưu tiến độ. Không cần API key model riêng cho server.

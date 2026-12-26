@@ -31,6 +31,29 @@ AGENTS = {
 }
 
 
+LOCAL = HOME / ".devagent"
+BUNDLE = HUB / "integrations" / "standalone"
+DEFAULT_AGENTS = list(AGENTS)
+AGENTS["standalone"] = {"skills": [LOCAL / "skills"]}
+
+
+def standalone_runtime(command):
+    python = LOCAL / "venv" / "bin" / "python"
+    if command == "install":
+        if sys.version_info < (3, 11) or os.name != "posix":
+            sys.exit("Standalone requires Python 3.11+ on Linux/macOS")
+        LOCAL.mkdir(mode=0o700, parents=True, exist_ok=True)
+        uv = shutil.which("uv")
+        if not python.exists():
+            create = [uv, "venv", "--python", sys.executable] if uv else [sys.executable, "-m", "venv"]
+            subprocess.run([*create, str(LOCAL / "venv")], check=True)
+        pip = [uv, "pip", "install", "--python", str(python)] if uv else [str(python), "-m", "pip", "install"]
+        subprocess.run([*pip, "-r", str(BUNDLE / "requirements.txt")], check=True)
+    if not python.exists():
+        sys.exit("Missing Standalone runtime")
+    subprocess.run([str(python), "-I", "-c", "import yaml,pydantic,tiktoken; tiktoken.get_encoding('cl100k_base_offline')"], check=True)
+
+
 def digest(path):
     total = hashlib.sha256()
     for item in [path] if path.is_file() else sorted(path.rglob("*")):
@@ -97,6 +120,13 @@ def remove(path):
 
 def items(agent):
     target = AGENTS[agent]
+    if agent == "standalone":
+        for folder in (GEMINI / "antigravity" / "global_workflows", GEMINI / "config" / "workflows"):
+            yield BUNDLE / "dev.md", folder / "dev.md"
+        yield BUNDLE / "devagent", LOCAL / "bin" / "devagent"
+        yield BUNDLE / "run.py", LOCAL / "runtime" / "run.py"
+        for name in ("__init__.py", "safety.py", "tokens.py", "workflow/__init__.py", "workflow/engine.py", "workflow/flows.yaml"):
+            yield HUB / "app" / name, LOCAL / "runtime" / "app" / name
     if "rules_dir" in target:
         for source in rules():
             yield source, target["rules_dir"] / source.name
@@ -173,14 +203,22 @@ def status(agents):
     return problem
 
 
-def uninstall():
+def uninstall(standalone_only=False):
     manifest, kept = load(), []
+    managed = {str(d) for _, d in items("standalone")}
     for name, known in list(manifest.items()):
+        if standalone_only and name not in managed:
+            continue
+        del manifest[name]
         target = Path(name)
         if target.exists() and not target.is_symlink() and digest(target) == known:
             remove(target)
         elif target.exists():
             kept.append(name)
+    if standalone_only:
+        save(manifest)
+        print("Đã gỡ Standalone. Giữ lại dữ liệu, môi trường Python và file tự sửa.")
+        return
     for agent in AGENTS.values():
         if agent.get("rules_file") and agent["rules_file"].exists():
             write_block(agent["rules_file"], "")
@@ -222,7 +260,7 @@ def playwright(command):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["install", "status", "uninstall"])
-    parser.add_argument("--agent", nargs="+", choices=list(AGENTS), default=list(AGENTS))
+    parser.add_argument("--agent", nargs="+", choices=list(AGENTS), default=DEFAULT_AGENTS)
     parser.add_argument(
         "--with-playwright",
         action="store_true",
@@ -232,9 +270,15 @@ def main():
     if args.with_playwright and args.command == "uninstall":
         parser.error("--with-playwright supports install and status only")
     if args.command == "uninstall":
-        uninstall()
+        if "standalone" in args.agent and len(args.agent) != 1:
+            parser.error("Uninstall standalone separately")
+        uninstall(args.agent == ["standalone"])
         return
+    if "standalone" in args.agent:
+        standalone_runtime(args.command)
     problem = (install if args.command == "install" else status)(args.agent)
+    if "standalone" in args.agent and not problem:
+        subprocess.run([str(LOCAL / "bin" / "devagent"), "--help"], check=True, stdout=subprocess.DEVNULL)
     if args.with_playwright:
         try:
             playwright(args.command)

@@ -1,6 +1,6 @@
 # AI Hub
 
-Rules và skills dùng chung cho Claude Code, Codex và Antigravity.
+Rules và skills dùng chung cho Claude Code, Codex và Antigravity. Để dùng `/dev` không cần server, xem [Antigravity Standalone](DEVAGENT.md#antigravity-standalone).
 
 - **Rules** luôn được đọc trong mọi phiên. Rules riêng đặt trong `AGENTS.md` hoặc `CLAUDE.md` của từng dự án.
 - **Skills** chỉ được đọc khi cần tới.

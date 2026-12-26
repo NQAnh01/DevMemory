@@ -1,6 +1,6 @@
 # DevMemory
 
-**DevAgent** · [Cài đặt và sử dụng workflow tự động](DEVAGENT.md) · Gõ `dev <yêu cầu>` trong IDE sau khi cài AI Hub và kết nối MCP.
+**DevAgent** · [Cài đặt và sử dụng workflow tự động](DEVAGENT.md) · Dùng `/dev` trong Antigravity Standalone hoặc `dev <yêu cầu>` với AI Hub và MCP.
 
 Bộ nhớ dự án dùng riêng hoặc dùng chung trong nhóm cho Codex, VS Code và Obsidian. Ghi lại **bug, luồng nghiệp vụ, kiến trúc và quy tắc** dưới dạng Markdown. Tìm theo ký hiệu trong code hoặc ý nghĩa tiếng Việt bằng SQLite FTS5, sqlite-vec và multilingual E5 Small INT8. Một container phục vụ nhiều cửa sổ, không cần Ollama, GPU hay API embedding.
 

@@ -125,6 +125,7 @@ def items(agent):
             yield BUNDLE / "dev.md", folder / "dev.md"
         yield BUNDLE / "devagent", LOCAL / "bin" / "devagent"
         yield BUNDLE / "run.py", LOCAL / "runtime" / "run.py"
+        yield BUNDLE / "hub", LOCAL / "runtime" / "hub"
         for name in ("__init__.py", "safety.py", "tokens.py", "workflow/__init__.py", "workflow/engine.py", "workflow/flows.yaml"):
             yield HUB / "app" / name, LOCAL / "runtime" / "app" / name
     if "rules_dir" in target:

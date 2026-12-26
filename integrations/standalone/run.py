@@ -84,6 +84,9 @@ def render(engine, root, run):
 
 def dashboard(engine, project, root, args):
     previous = None
+    from hub.core import Hub
+
+    hub = Hub(engine.path.parent.parent, project)
     while True:
         rid = args.run
         if not rid:
@@ -95,6 +98,11 @@ def dashboard(engine, project, root, args):
             rid = latest[0] if latest else ""
         run = engine.read(project, rid) if rid else None
         frame = render(engine, root, run)
+        if rid:
+            for row in hub.summary(rid):
+                tokens = (row["input"] or 0) + (row["output"] or 0)
+                suffix = " + ?" if row["missing_usage"] else ""
+                frame += f"\n  {row['role']} · {row['model']} · {tokens}{suffix} tokens · ${row['usd']:.6f}"
         if previous != frame:
             clear = "\033[2J\033[H" if args.watch and sys.stdout.isatty() else ""
             print(clear + frame, flush=True)
@@ -109,7 +117,12 @@ def execute(engine, project, args):
     if command in ("status", "history"):
         return engine.read(project, run, command == "history", request=vars(args))
     if command == "usage":
-        return engine.usage(project, run)
+        from hub.core import Hub
+
+        return dict(
+            **engine.usage(project, run),
+            model_api=Hub(engine.path.parent.parent, project).summary(run),
+        )
     actor = "local-agent"
     if command == "start":
         payload = dict(action="start", summary=args.title, data={"mode": args.mode})
@@ -177,6 +190,9 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    from hub import register
+
+    register(commands)
     start = commands.add_parser("start")
     start.add_argument("mode")
     start.add_argument("title")
@@ -198,6 +214,10 @@ def main():
     engine = Engine(root)
     folder = project_root()
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
+    if args.command == "hub":
+        from hub import dispatch
+
+        return dispatch(root, engine, project, folder, args)
     if args.command == "dashboard":
         return dashboard(engine, project, folder, args)
     print(

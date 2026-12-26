@@ -39,6 +39,39 @@ Gõ `/dev status` hoặc `/dev dashboard` để xem bảng của phiên có sự
 
 Dùng `dashboard ID --watch` để cố định phiên. Nhấn Ctrl+C chỉ dừng theo dõi. Bảng kiểm tra mỗi giây, không ghi thêm sự kiện hoặc token usage. Branch là nhánh hiện tại. Mode là luồng thực tế sau khi tự chọn. Progress tính theo số bước đã hoàn tất. Workers đếm task có lease còn hạn, không xác nhận số tiến trình AI. Running là trạng thái đã lưu, không phải tín hiệu IDE còn kết nối.
 
+## Model Hub và Jev
+
+Cài lại Standalone sau khi cập nhật branch. Mở terminal trong **dự án đích** và chạy:
+
+```sh
+~/.devagent/bin/devagent hub ui
+```
+
+Mở URL riêng được in trong terminal. UI chỉ lắng nghe trên 127.0.0.1 với cổng ngẫu nhiên. Không gửi URL chứa token cho người khác. Dùng Ctrl+C sau khi cấu hình xong. Các worker không cần UI hoặc DevMemory Server chạy nền. Nếu IDE và terminal ở hai máy hoặc container khác nhau, chúng phải dùng cùng HOME và đường dẫn project để thấy cùng cấu hình.
+
+### Thiết lập
+
+1. Trong **Thêm provider**, tạo từng model. Chọn mẫu FPT AI Factory, OpenCode Zen, OpenRouter, Ollama, OpenAI hoặc nhập Base URL hỗ trợ OpenAI Chat Completions. Ví dụ FPT dùng `https://token-api.fpt.ai/v1` và ID `Qwen4-35B-A3B`. Xác minh lại ID, quyền gọi API từ bên ngoài, đơn giá và quota trên tài khoản của bạn. Dùng **Tìm model** sau khi lưu nếu provider hỗ trợ GET /models. **Test** gọi API thật với dữ liệu mẫu và kiểm tra kết quả chat/JSON.
+2. Dùng khóa trong kho khóa hệ điều hành hoặc nhập tên biến môi trường như `DEVAGENT_FPT_KEY`. Nếu không có keyring được hỗ trợ, dùng biến môi trường được cấp cho cả IDE và terminal. Không dán khóa vào chat. Dữ liệu SQLite ở `~/.devagent/data/hub.db` chỉ giữ tham chiếu khóa, cấu hình và thống kê. Xóa model trong UI để xóa khóa khỏi kho. Gỡ Standalone giữ nguyên dữ liệu.
+3. Nếu muốn AI chọn model code, thêm mẫu **TypeSafe Jev** với `jev-latest` và khóa TypeSafe. Mẫu mặc định đọc `TYPESAFE_API_KEY`. Jev sử dụng [API System One Choice](https://docs.typesafe.ai/introduction/quickstart) riêng. Chỉ khai miễn phí khi đã xác minh cả giới hạn và việc tự chuyển sang tính phí.
+4. Mở **Phân công agent**. Bật Hybrid, chọn Jev nếu cần và gán model theo bảng dưới. Đặt ngân sách dự án theo USD/ngày UTC. Mức 0 chặn cả Test và worker trả phí, bao gồm Jev nếu có phí. Lưu phân công. Model dùng chung trên máy, quyền gửi dữ liệu chỉ áp dụng cho dự án đang mở. Sửa thông số model sẽ bỏ gán model ở các dự án liên quan.
+5. Kiểm tra `~/.devagent/bin/devagent hub config`. Mở chat mới và thử `/dev guided Thêm kiểm tra trường email và test hồi quy`. Theo dõi bằng `~/.devagent/bin/devagent dashboard --watch`. Mục **Lịch sử API** có 100 lần gọi gần nhất của dự án, gồm quyết định và độ tin cậy của Jev. Lệnh `usage ID` tách riêng `model_api` và token JSON của workflow.
+
+| Vai trò | Cách gán |
+|---|---|
+| Developer, Backend, Frontend | Chọn model miễn phí cho code dễ và model mạnh cho code khó. Gán cùng model cho cả hai cột nếu muốn cố định |
+| Explorer, Analyst, Architect, Planner, Splitter | Mỗi vai trò chỉ dùng một model. Jev không tham gia |
+| Test_writer, Tester, Reviewer, Verifier, Documentation | Mỗi vai trò chỉ dùng một model. IDE thực thi lệnh test thật và kiểm tra bằng chứng |
+| Điều phối và các ô Native IDE | IDE xử lý trực tiếp |
+
+### Cách chọn model code
+
+- CLI chỉ gọi Jev khi Hybrid được bật, có hai model code khác nhau, đã nhận task với lease hợp lệ và không chỉ định thủ công. Jev nhận mục tiêu, tiêu chí, số đường dẫn, rủi ro và dấu hiệu phụ thuộc. Jev không nhận brief chứa code hay danh sách tên file. Giữ mục tiêu và tiêu chí không chứa bí mật.
+- Jev trả về easy hoặc hard. Khi độ tin cậy dưới 70%, không có Jev hoặc API quyết định lỗi, CLI dùng quy tắc cục bộ. Nhiều đường dẫn, quan hệ phụ thuộc hai chiều trong kế hoạch, hơn ba tiêu chí, yêu cầu review độc lập, rủi ro cao hoặc sửa lại được coi là khó. Jev không hạ mức với task rủi ro hoặc sửa lại. Đây là ước lượng từ kế hoạch và thông tin đầu vào, chưa có phân tích đồ thị import toàn repo.
+- Khi code dễ, ưu tiên model đã đánh dấu miễn phí. Chỉ chuyển sang lựa chọn dự phòng khi chạm giới hạn RPM, HTTP 429 hoặc đang chờ quota. Vai trò cố định dừng nếu lỗi. Nếu không muốn dùng model trả phí, để ngân sách bằng 0 hoặc yêu cầu `/dev --free-only`. Tùy chọn này bỏ qua Jev. Tiền dự phòng tính từ độ dài yêu cầu, giới hạn đầu ra và đơn giá nhập tay, sau đó đối soát theo usage nếu có. Hạn mức cục bộ không bảo đảm trần hóa đơn của nhà cung cấp.
+- `hub route developer --run ID --task T1` xem trước mà không gọi mạng. Nếu có `jev_pending`, quyết định thực hiện khi chạy `hub work`. Với code có thể chỉ định `--difficulty easy`, `--difficulty hard` hoặc `--model REGISTRY_ID` lấy từ `hub status`. CLI chỉ chấp nhận model đã gán cho vai trò. Xem [giao thức cho IDE](skills/dev/references/model-hub.md).
+- Worker chỉ gửi brief được cung cấp và thông tin task cần thiết. Kết quả là đề xuất, không tự chạy lệnh hoặc ghi file. IDE chịu trách nhiệm kiểm tra, áp dụng thay đổi, chạy test và báo cáo. Bộ lọc bí mật không nhận diện mọi loại dữ liệu. Chỉ bật Hybrid khi chính sách dự án cho phép chia sẻ với các provider đã chọn. Native là mặc định.
+
 ## Cài đặt qua DevMemory Server và MCP
 
 1. Chạy DevMemory từ cùng phiên bản mã. Nếu dùng Docker Compose, xây lại image bằng `docker compose up -d --build`. Giữ volume dữ liệu hiện có. Sao lưu trước khi nâng cấp.

@@ -7,3 +7,5 @@ Read ~/.devagent/skills/dev/SKILL.md and its references. Follow the Standalone t
 
 For /dev status [ID] or /dev dashboard [ID], run ~/.devagent/bin/devagent dashboard [ID] and show its exact output in a text block. Omit brackets and omit ID for latest. Do not start a new run.
 For new tasks, start the CLI run BEFORE project analysis. Immediately display the dashboard for the returned ID in chat, then refresh it at each phase change, pause, approval gate and completion. Never invent progress. Follow references/standalone.md.
+
+For /dev hub explain how to open ~/.devagent/bin/devagent hub ui from a terminal in this project. Do not capture its private URL or keys. Before work on any new or resumed run call ~/.devagent/bin/devagent hub config. When enabled follow references/model-hub.md for every configured role, including fixed planning/test roles and leased coding tasks. The IDE remains coordinator.

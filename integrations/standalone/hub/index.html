@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>DevAgent · Model Hub</title>
+  <style>
+    [hidden] {
+      display: none !important;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f4f6f9;
+      color: #18263a;
+      font: 15px/1.55 system-ui;
+    }
+    header {
+      background: #122036;
+      color: white;
+    }
+    header div,
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 20px 28px;
+    }
+    header div,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header b {
+      font-size: 18px;
+    }
+    header span {
+      color: #88eed0;
+    }
+    h1 {
+      font-size: 34px;
+      letter-spacing: -1px;
+      margin: 10px 0 0;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0;
+    }
+    p,
+    small {
+      color: #576981;
+    }
+    p {
+      margin: 5px 0 18px;
+    }
+    section,
+    dialog,
+    article {
+      background: white;
+      padding: 22px;
+      border: 1px solid #dce3eb;
+      border-radius: 15px;
+      margin: 16px 0;
+      overflow: auto;
+    }
+    article {
+      flex: 1;
+      min-width: 150px;
+      margin: 0;
+      padding: 16px;
+    }
+    article b {
+      display: block;
+      font-size: 24px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      padding: 9px 13px;
+      border: 1px solid #ccd6e1;
+      border-radius: 8px;
+      background: white;
+      color: inherit;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    button:hover {
+      border-color: #008673;
+      color: #007667;
+    }
+    button.main {
+      background: #006b5e;
+      color: white;
+      border-color: #006b5e;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 14px;
+    }
+    td,
+    th {
+      padding: 12px 8px;
+      border-bottom: 1px solid #e7ebef;
+      text-align: left;
+    }
+    th {
+      color: #55647a;
+      font-size: 13px;
+    }
+    td:first-child {
+      font-weight: 600;
+    }
+    td button {
+      margin: 2px;
+      padding: 5px 10px;
+    }
+    td select {
+      width: 100%;
+      min-width: 140px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    label input:not([type="checkbox"]),
+    label select {
+      display: block;
+      width: 100%;
+      margin: 4px 0 10px;
+    }
+    input[type="checkbox"] {
+      accent-color: #006b5e;
+      width: 16px;
+      height: 16px;
+      vertical-align: middle;
+    }
+    dialog {
+      margin: auto;
+      width: 540px;
+      max-height: 94vh;
+    }
+    dialog::backdrop {
+      background: #10203877;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    #toast {
+      position: fixed;
+      bottom: 15px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #122036;
+      color: white;
+      padding: 12px 24px;
+      border-radius: 9px;
+      z-index: 5;
+    }
+    #toast:empty {
+      display: none;
+    }
+    #err {
+      color: #b72824;
+    }
+    nav {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 22px;
+    }
+    nav button {
+      background: transparent;
+      border-color: transparent;
+    }
+    nav .sel {
+      background: #daf3eb;
+      color: #006b5e;
+    }
+    .tag {
+      color: #006b5e;
+      background: #e0f6ed;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    #routes td:first-child {
+      text-transform: capitalize;
+    }
+    @media (max-width: 650px) {
+      main,
+      header div {
+        padding: 14px;
+      }
+      section {
+        padding: 14px;
+      }
+      h1 {
+        font-size: 27px;
+      }
+      .grid {
+        display: block;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <b>◈ &nbsp; DevAgent <span> / Standalone</span></b
+      ><span id="project"></span>
+    </div>
+  </header>
+  <main>
+    <div class="row">
+      <div>
+        <h1>Model Hub</h1>
+        <p>Quản lý model và phân công công việc theo dự án.</p>
+      </div>
+      <button class="main" id="add">＋ Thêm provider</button>
+    </div>
+    <div class="row">
+      <article>Model đã lưu<b id="count"></b></article>
+      <article>Model miễn phí<b id="freeCount"></b></article>
+      <article>Chi phí hôm nay · UTC<b id="spent"></b></article>
+      <article>Chế độ dự án<b id="mode"></b></article>
+    </div>
+    <nav>
+      <button class="sel">Provider & model</button
+      ><button>Phân công agent</button><button>Lịch sử API</button>
+    </nav>
+    <section>
+      <h2>Danh sách model</h2>
+      <p>
+        Dùng chung trên máy. Mỗi cấu hình lưu một model và nguồn khóa riêng.
+      </p>
+      <div id="models"></div>
+    </section>
+    <section hidden>
+      <h2>Quyền gọi API của dự án</h2>
+      <p>
+        Chỉ chọn model được phép nhận nội dung dự án. Mức 0 USD chặn các model
+        trả phí, kể cả Jev. Để trống để giao cho IDE. Chỉ các agent code có hai
+        lựa chọn. Các vai trò khác luôn dùng model cố định.
+      </p>
+      <div class="row">
+        <label><input id="enabled" type="checkbox" /> Bật Hybrid</label
+        ><label
+          >Ngân sách USD/ngày · 0 chỉ dùng miễn phí<input
+            id="daily"
+            type="number"
+            step="0.001"
+            min="0"
+            value="0"
+        /></label>
+      </div>
+      <p>
+        Nếu không có Jev hoặc độ tin cậy dưới 70%, dùng quy tắc nội bộ. Task
+        code có phụ thuộc, nhiều đường dẫn, rủi ro cao hoặc phải sửa lại sẽ dùng
+        cột khó. Task dễ ưu tiên model miễn phí trong hai lựa chọn. Khi hết
+        quota, có thể gọi model khó nếu còn ngân sách.
+      </p>
+      <label>Jev · chỉ chọn model viết code<select id="jev"></select></label>
+      <p>
+        Khi bật Jev, TypeSafe nhận mục tiêu, tiêu chí, số đường dẫn và các dấu
+        hiệu phụ thuộc. Lượt quyết định có thể tính phí.
+      </p>
+      <div id="routes"></div>
+      <br /><button id="apply" class="main">Lưu phân công</button>
+    </section>
+    <section hidden>
+      <div class="row">
+        <h2>100 lượt gần nhất</h2>
+        <button id="refresh">Làm mới</button>
+      </div>
+      <p>
+        Token theo API. Chi phí ước tính theo đơn giá hoặc dự phòng khi thiếu
+        usage.
+      </p>
+      <div id="calls"></div>
+    </section>
+  </main>
+  <dialog id="editor">
+    <form id="form">
+      <div class="row">
+        <h2>Thiết lập model</h2>
+        <button type="button" id="close">Đóng</button>
+      </div>
+      <p>
+        OpenAI Chat Completions · Nếu sửa model, hãy phân công lại trên từng dự
+        án.
+      </p>
+      <label
+        >Mẫu kết nối<select id="preset">
+          <option>Tùy chỉnh</option>
+          <option>FPT AI Factory</option>
+          <option>OpenCode Zen</option>
+          <option>OpenRouter</option>
+          <option>Ollama</option>
+          <option>OpenAI</option>
+          <option>TypeSafe Jev</option>
+        </select></label
+      >
+      <label>Tên provider<input name="name" required maxlength="48" /></label>
+      <label
+        >Base URL<input
+          name="base"
+          placeholder="https://example.com/v1"
+          required
+          type="url"
+      /></label>
+      <label>Model ID<input name="model" required list="catalog" /></label
+      ><datalist id="catalog"></datalist>
+      <label
+        >API key · lưu vào kho khóa hệ điều hành<input
+          name="secret"
+          type="password"
+          autocomplete="new-password"
+          placeholder="Để trống để giữ khóa cũ"
+      /></label>
+      <label
+        >Hoặc tên biến môi trường<input
+          name="env"
+          placeholder="DEVAGENT_FPT_KEY"
+      /></label>
+      <div class="grid">
+        <label
+          >Requests/phút<input
+            name="rpm"
+            type="number"
+            min="1"
+            value="5"
+            required /></label
+        ><label
+          >Giới hạn output<input
+            name="limit"
+            type="number"
+            min="64"
+            max="32768"
+            value="2048"
+            required
+        /></label>
+      </div>
+      <label
+        ><input name="free" type="checkbox" /> Tôi xác nhận model này miễn
+        phí</label
+      >
+      <div class="grid" id="prices">
+        <label
+          >USD / 1M input<input
+            name="input"
+            type="number"
+            step="any"
+            min="0"
+            value="0" /></label
+        ><label
+          >USD / 1M output<input
+            name="output"
+            type="number"
+            step="any"
+            min="0"
+            value="0"
+        /></label>
+      </div>
+      <p id="err"></p>
+      <button class="main">Lưu model</button>
+    </form>
+  </dialog>
+  <div id="toast" role="status"></div>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      token = location.hash.slice(1) || sessionStorage.token;
+    if (token) sessionStorage.token = token;
+    history.replaceState(null, "", "/");
+    let state,
+      current = "",
+      timer;
+    function note(s) {
+      clearTimeout(timer);
+      $("toast").textContent = s;
+      timer = setTimeout(() => ($("toast").textContent = ""), 6000);
+    }
+    async function api(op, data = {}) {
+      const r = await fetch("/" + op, {
+        method: "POST",
+        headers: { "X-Hub": token, "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const x = await r.json();
+      if (!r.ok) throw Error(x.error || "Mở lại link từ terminal");
+      if (op != "discover") {
+        state = x;
+        render();
+      }
+      return x;
+    }
+    window.onunhandledrejection = (e) => note(e.reason.message);
+    function table(id, heads, rows) {
+      const t = document.createElement("table");
+      for (const [i, row] of [heads, ...rows].entries()) {
+        const tr = t.insertRow();
+        for (const v of row) {
+          const c = document.createElement(i ? "td" : "th");
+          tr.append(c);
+          if (v instanceof Node) c.append(v);
+          else c.textContent = v ?? "—";
+        }
+      }
+      $(id).replaceChildren(t);
+      if (!rows.length) $(id).append("Chưa có dữ liệu.");
+    }
+    function btn(label, fn) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await fn();
+        } finally {
+          b.disabled = false;
+        }
+      };
+      return b;
+    }
+    const form = $("form"),
+      f = (n) => form.elements.namedItem(n);
+    function edit(id = "", ids = []) {
+      form.reset();
+      current = id;
+      $("err").textContent = "";
+      $("catalog").replaceChildren(...ids.map((i) => new Option(i, i)));
+      if (id)
+        for (const [k, v] of Object.entries(state.models[id]))
+          if (f(k)) {
+            if (k == "free") f(k).checked = v;
+            else f(k).value = v;
+          }
+      $("prices").hidden = f("free").checked;
+      $("editor").showModal();
+      if (ids.length) {
+        f("model").focus();
+        $("err").textContent =
+          ids.length + " model. Xóa ID hiện tại để xem danh sách gợi ý.";
+      }
+    }
+    $("add").onclick = () => edit();
+    $("close").onclick = () => $("editor").close();
+    $("editor").onclose = () => (f("secret").value = "");
+    f("secret").oninput = () => {
+      if (f("secret").value) f("env").value = "";
+    };
+    f("free").onchange = () => ($("prices").hidden = f("free").checked);
+    $("preset").onchange = (e) => {
+      const i = e.target.selectedIndex;
+      f("name").value = i ? e.target.value : "";
+      f("base").value = [
+        "",
+        "https://token-api.fpt.ai/v1",
+        "https://opencode.ai/zen/v1",
+        "https://openrouter.ai/api/v1",
+        "http://127.0.0.1:11434/v1",
+        "https://api.openai.com/v1",
+        "https://api.typesafe.ai/v1",
+      ][i];
+      f("model").value =
+        i === 1 ? "Qwen4-35B-A3B" : i === 6 ? "jev-latest" : "";
+      f("secret").value = "";
+      f("env").value = i === 6 ? "TYPESAFE_API_KEY" : "";
+      f("free").checked = false;
+      $("prices").hidden = false;
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const m = Object.fromEntries(new FormData(form)),
+        secret = m.secret;
+      delete m.secret;
+      m.free = f("free").checked;
+      for (const k of ["input", "output", "rpm", "limit"]) m[k] = Number(m[k]);
+      if (m.free) m.input = m.output = 0;
+      try {
+        await api("save", { id: current, model: m, secret });
+        $("editor").close();
+        note("Đã lưu model");
+      } catch (e) {
+        $("err").textContent = e.message;
+      }
+    };
+    function render() {
+      const { models, policy, roles, calls } = state,
+        entries = Object.entries(models);
+      const isJev = (m) => m.base === "https://api.typesafe.ai/v1";
+      $("jev").replaceChildren(new Option("Tắt · dùng quy tắc nội bộ", ""));
+      for (const [id, m] of entries)
+        if (isJev(m)) $("jev").add(new Option(m.name + " · " + m.model, id));
+      $("jev").value = policy.jev || "";
+      $("project").textContent = state.folder;
+      $("count").textContent = entries.length;
+      $("freeCount").textContent = entries.filter(([i, m]) => m.free).length;
+      $("spent").textContent = "$" + state.spent.toFixed(5);
+      $("mode").textContent = policy.enabled ? "Hybrid" : "Native";
+      $("enabled").checked = policy.enabled;
+      $("daily").value = policy.daily;
+      table(
+        "models",
+        ["Provider", "Model", "Giá", "Kiểm tra", "Thao tác"],
+        entries.map(([id, m]) => {
+          const actions = document.createElement("div");
+          actions.append(
+            btn("Test", async () => {
+              if (m.free || confirm("Test có thể phát sinh phí. Tiếp tục?")) {
+                note("Đang gọi API…");
+                await api("probe", { id });
+                note("Kết nối thành công");
+              }
+            }),
+            isJev(m)
+              ? ""
+              : btn("Tìm model", async () =>
+                  edit(id, (await api("discover", { id })).ids),
+                ),
+            btn("Sửa", () => edit(id)),
+            btn("Xóa", async () => {
+              if (confirm("Xóa model khỏi mọi dự án?"))
+                await api("delete", { id });
+            }),
+          );
+          return [
+            m.name,
+            m.model,
+            m.free ? "Free" : "Paid",
+            m.until > Date.now() / 1000 ? "Chờ quota" : m.probe,
+            actions,
+          ];
+        }),
+      );
+      table(
+        "routes",
+        ["Agent", "Cố định / code dễ", "Code khó / dự phòng"],
+        roles.map((role) => [
+          role,
+          ...[0, 1].map((i) => {
+            if (i === 1 && !state.coders.includes(role)) return "Cố định";
+            const s = document.createElement("select");
+            s.id = role + i;
+            s.add(new Option("Native IDE", ""));
+            for (const [id, m] of entries)
+              if (!isJev(m))
+                s.add(
+                  new Option(
+                    m.name + " · " + m.model + (m.free ? " · Free" : " · Paid"),
+                    id,
+                  ),
+                );
+            s.value = policy.routes[role]?.[i] || "";
+            return s;
+          }),
+        ]),
+      );
+      table(
+        "calls",
+        [
+          "Thời gian",
+          "Run",
+          "Role",
+          "Task",
+          "Model",
+          "In",
+          "Out",
+          "USD",
+          "ms",
+          "Kết quả",
+        ],
+        calls.map((c) => [
+          new Date(c.at * 1000).toLocaleString(),
+          c.run.slice(0, 8),
+          c.role,
+          c.task,
+          c.model,
+          c.sent,
+          c.received,
+          c.cost.toFixed(6),
+          c.ms,
+          c.status,
+        ]),
+      );
+    }
+    $("apply").onclick = async () => {
+      const routes = {};
+      for (const r of state.roles)
+        routes[r] = [$(r + 0).value, $(r + 1)?.value || ""];
+      await api("policy", {
+        jev: $("jev").value,
+        enabled: $("enabled").checked,
+        daily: Number($("daily").value),
+        routes,
+      });
+      note("Đã lưu phân công");
+    };
+    $("refresh").onclick = () => api("state");
+    document.querySelectorAll("nav button").forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          document
+            .querySelectorAll("section")
+            .forEach((s, j) => (s.hidden = i !== j));
+          document
+            .querySelectorAll("nav button")
+            .forEach((c, j) => c.classList.toggle("sel", i === j));
+        }),
+    );
+    api("state");
+  </script>
+</html>

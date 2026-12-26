@@ -82,6 +82,8 @@ def test_impact_and_browser_skills_are_available_to_all_agents(tmp_path):
     assert result.returncode == 0
     for root in (".claude/skills", ".agents/skills", ".gemini/config/skills"):
         folder = tmp_path / root
+        for part in ("SKILL.md", "devagent.py", "workflow.py", "references/protocol.md", "references/roles.md"):
+            assert (folder / "dev" / part).is_file()
         for name in ("impact-analysis", "playwright-skill", "test-task"):
             assert (folder / name / "SKILL.md").is_file()
         for item in ("run.js", "lib/helpers.js", "package-lock.json", "check.js", "LICENSE"):

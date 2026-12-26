@@ -27,6 +27,8 @@ from .hooks import HookEvent, handle_hook, hook_summary
 from .i18n import template_context, translate
 from .store import STATUSES, Kind, Note, Status, Store, slug
 from .team import Marker, Team
+from .workflow import api as workflow_api
+from .workflow.engine import Engine
 
 Budget = Annotated[int, Field(ge=MIN_BUDGET, le=MAX_BUDGET, strict=True)]
 Paths = Annotated[
@@ -102,6 +104,7 @@ def create_app(root=Path(".")):
         auth = Auth(read_settings(root))
         app.state.auth = auth
         store = Store(root)
+        app.state.workflow = Engine(store.root)
         team = Team(store.root, auth)
         auth.team = store.team = team
         try:
@@ -158,7 +161,7 @@ def create_app(root=Path(".")):
         ):
             return PlainTextResponse("HTTPS required", 403)
         if (
-            (path in {"/login", "/logout", "/notes"} or path.startswith("/team/"))
+            (path in {"/login", "/logout", "/notes", "/workflows/approve"} or path.startswith("/team/"))
             and request.method == "POST"
             and origin != expected
         ):
@@ -664,6 +667,7 @@ def create_app(root=Path(".")):
 
         return await run_in_threadpool(check)
 
+    workflow_api.register(app, mcp, templates, require_project, web_project)
     app.mount("/", mcp.streamable_http_app())
     return app
 

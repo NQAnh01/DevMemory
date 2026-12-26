@@ -1,0 +1,15 @@
+workers: 2
+repairs: 2
+lease_seconds: 1800
+flows:
+  analyze: [context, explore, analyze, report]
+  discover: [context, explore, analyze, clarify, report]
+  plan: [context, explore, analyze, clarify, impact, plan, report]
+  audit: [context, explore, impact, review, report]
+  review: [context, impact, review, report]
+  verify: [context, impact, verify, report]
+  quick: [context, analyze, plan, execute, verify, report]
+  dev: &full [context, explore, analyze, clarify, impact, plan, execute, verify, report]
+  fix: [context, reproduce, analyze, clarify, impact, plan, execute, verify, report]
+  refactor: [context, baseline, analyze, clarify, impact, plan, execute, verify, report]
+  guided: *full

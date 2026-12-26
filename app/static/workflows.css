@@ -1,0 +1,8 @@
+.flow-layout {display:grid;grid-template-columns:minmax(14rem,1fr) 2fr;gap:2rem;overflow-wrap:anywhere}
+.flow-card {display:grid;color:inherit;gap:.45rem;text-decoration:none;padding:1rem;margin-bottom:.8rem;border:1px solid #8594ab66;border-radius:12px}
+a.flow-card:hover,.flow-card[aria-current]{border-color:#399884;background:#39988412}
+.flow-detail {min-width:0;line-height:1.6}
+.flow-detail progress {width:100%;accent-color:#27816d}
+.flow-detail strong {font-weight:650}
+.flow-detail p {margin:.8rem 0}
+@media(max-width:760px){.flow-layout{display:flex;flex-direction:column-reverse;gap:1rem}}

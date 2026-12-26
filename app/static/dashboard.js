@@ -278,3 +278,7 @@ function openEditor(note={},menu=false) {
   el("#editor .modal-body").scrollTop=0
   if(menu)el("#menu-name").focus()
 }
+
+document.getElementById("workflow-link")?.addEventListener("click", function () {
+  this.href = "/workflows?" + new URLSearchParams({project: document.getElementById("project").value});
+});

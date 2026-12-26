@@ -4,6 +4,7 @@ Run the corresponding workflow only when a user message **starts with** one of t
 
 | Keyword | Workflow |
 |---|---|
+| `dev <request>` | Use the `dev` skill and its managed workflow. Leave existing task commands unchanged |
 | `doing task <request>` | Analyze → ask questions → plan → split into tasks → implement → test → review |
 | `quick task <request>` | Brief analysis in the reply → `implement-task` → `test-task` → `review-changes` |
 | `fix bug <description>` | `fix-bug` → `review-changes` |

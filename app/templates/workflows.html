@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}DevAgent · {{project}}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/workflows.css">{% endblock %}
+{% block content %}
+{% set vi = language == 'vi' %}
+<div class="heading"><div><h1>DevAgent</h1><p>{{project}} · {{runs|length}} {{'phiên gần nhất' if vi else 'recent runs'}}</p></div><a href="/">{{ui.knowledge}}</a></div>
+<div class="flow-layout">
+<section>
+{% for r in runs %}
+<a class="flow-card" href="?project={{project|urlencode}}&amp;run={{r.id}}" {% if detail and detail.id == r.id %}aria-current="page"{% endif %}>
+<strong>{{r.title}}</strong><small>{{r.owner}} · {{r.state}} · v{{r.version}}</small></a>
+{% else %}<p>{{'Dùng skill dev trong IDE để bắt đầu.' if vi else 'Start with the dev skill in your IDE.'}}</p>{% endfor %}
+</section>
+{% if detail %}
+{% set d=detail %}
+<section class="flow-detail">
+<h2>{{d.title}}</h2>
+<p>{{d.mode}} / {{d.step}} · {{d.state}} · v{{d.version}} · {{d.updated-d.created}}s · {{d.repairs}} {{'lần sửa' if vi else 'repairs'}}</p>
+<progress max="{{d.steps|length}}" value="{{d.index}}"></progress>
+<p><code>{{d.id}}</code> · {{d.risk|default('—')}}</p>
+{% for q,a in d.decisions.items() %}<p><strong>{{q}}</strong> {{a or '…'}}</p>{% endfor %}
+{% for k,v in d.notes.items() %}<p><strong>{{k}}</strong> {{v}}</p>{% endfor %}
+{% for k,t in d.tasks.items() %}
+<article class="flow-card"><strong>{{k}} · {{t.goal}}</strong><small>{{t.state}} · {{t.worker|default('—')}} → {{t.reviewer|default('—')}}</small>
+<code>{{t.paths|join(', ')}}</code>
+{% if t.needs %}<p>← {{t.needs|join(', ')}}</p>{% endif %}
+<ol>{% for c in t.criteria %}<li>{{c}}</li>{% endfor %}</ol>
+{% if t.failure %}<p>{{t.failure}}</p>{% endif %}
+{% if t.evidence %}<p>{{t.evidence.command}} · {{t.evidence.revision}}</p>{{t.evidence.results|join(' · ')}}<p>{{t.review}}</p>{% endif %}
+</article>
+{% endfor %}
+{% if d.proof %}<p>{{d.proof.command}} · {{d.proof.revision}} · {{d.proof.results|join(' · ')}}</p>{% endif %}
+{% if d.state=='awaiting_approval' and d.owner==account.name %}
+<form method="post" action="/workflows/approve?project={{project|urlencode}}&amp;run={{d.id}}&amp;version={{d.version}}">
+<button>{{'Duyệt và tiếp tục' if vi else 'Approve and continue'}} · v{{d.version}}</button></form>
+{% endif %}
+<h3>{{'Hoạt động' if vi else 'Activity'}}</h3>
+{% for v,at,who,action,task,note in d.events %}<p><strong>{{v}} · {{who}} · {{action}} {{task}}</strong> {{note}}</p>{% endfor %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

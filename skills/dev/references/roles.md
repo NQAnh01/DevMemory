@@ -1,0 +1,11 @@
+# Runtime roles
+
+Codex, Claude Code and Antigravity load this same skill through AI Hub. Detect actual delegation, sandbox and worktree support in the current host. Use only native delegation when explicitly allowed. Otherwise work sequentially. Never describe role switching as a fresh independent review.
+
+- Master alone issues assignments and integrates. No nested delegation. Start with read-only roles. Keep authenticated tokens out of briefs.
+- Explorer traces call sites and tests, analyst checks business exceptions, architect checks boundaries and contracts. Return concise repo-relative evidence and unknowns. No edits.
+- Worker receives one task, agreed contract, allowed paths, exclusions, tests, dependency outputs and acceptance criteria. Never touch unassigned files. Return revision, path list, evidence and risks. Treat a lease as coordination only, never OS isolation.
+- Tester reproduces failures and validates regression cases. Reviewer inspects untracked files, changed assertions, diff and acceptance coverage. Verifier repeats checks on the actual integrated snapshot. With mandatory separation, a second project writer must submit review using their own authenticated session.
+- Use independent worktrees only from a clean agreed base, only for disjoint ready tasks. Default two workers. If dependencies require uncommitted changes or the workspace already has unrelated edits, isolate a clean copy first or stop for a safe baseline. Never discard existing work.
+- Local helper requires Python 3.11+ and Git. From the project run python /path/to/skill/devagent.py doctor, worktree (creates detached checkout), snapshot --base SHA, or check --base SHA --scope app -- python -m pytest. Replace paths and use trusted test commands. The helper does not approve commands or verify skipped tests. Check the output and test counts yourself.
+- Inspect each diff and new file before integration. Use git diff --binary BASE for tracked changes, git apply --check before applying, transfer reviewed new files separately without overwriting. Preserve worker directories until safe cleanup. If paths overlap, stop and resolve sequentially. Repeat tests after integration. Report all worktree paths to the local user.

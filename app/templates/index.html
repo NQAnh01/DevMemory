@@ -17,7 +17,7 @@
 <div class="heading" id="knowledge-heading"><div>
 <button id="up-feature" class="text-link" hidden>{{icon('next',14)}}<span></span></button>
 <h1>{{ui.knowledge}}</h1><p>{{ui.featureIntro}}</p></div>
-{% if projects %}<div class="actions"><select id="project" aria-label="{{ui.project}}">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><button id="new" hidden>{{icon('plus')}}{{ui.newNote}}</button></div>{% endif %}</div>
+{% if projects %}<div class="actions"><select id="project" aria-label="{{ui.project}}">{% for id,p in projects.items() %}<option data-write="{{ 1 if p.write else 0 }}" data-manage="{{ 1 if p.manage else 0 }}" value="{{id}}">{{p.name}}</option>{% endfor %}</select><a id="workflow-link" href="/workflows?project={{projects.keys()|first|urlencode}}">DevAgent</a><button id="new" hidden>{{icon('plus')}}{{ui.newNote}}</button></div>{% endif %}</div>
 {% if projects %}
 {% macro pager() %}
 <div class="pager" role="group" aria-label="{{ui.pagination}}" hidden>

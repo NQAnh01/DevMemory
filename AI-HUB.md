@@ -22,6 +22,7 @@ Gõ ở đầu tin nhắn.
 
 | Từ khóa | Việc làm |
 |---|---|
+| `dev <yêu cầu>` | [DevAgent](DEVAGENT.md) tự chọn workflow, lưu quyết định và tiến độ qua MCP |
 | `doing task <yêu cầu>` | Phân tích → hỏi → kế hoạch → chia task → viết mã → kiểm thử → review |
 | `quick task <yêu cầu>` | Viết mã → kiểm thử → review |
 | `fix bug <mô tả>` | Tìm nguyên nhân → sửa → kiểm thử → review |

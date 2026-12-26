@@ -131,3 +131,56 @@ def test_cli_needs_completed_native_children():
     assert result["spawned"] == ["a", "b"]
     assert "do not export" not in json.dumps(result)
     assert inspect_stream(['{"type":"turn.failed"}'])["cli_turn_usage"] is None
+
+
+def test_diagnose_partial_thread(tmp_path, monkeypatch):
+    from scripts.live_devagent import attach_usage
+
+    thread = "00000000-0000-0000-0000-000000000001"
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    folder = tmp_path / "sessions/2026/01/01"
+    folder.mkdir(parents=True)
+    file = folder / f"rollout-x-{thread}.jsonl"
+    event = usage(2)
+    del event["payload"]["info"]["total_token_usage"]["total_tokens"]
+    entries = [
+        {"type": "session_meta", "payload": {"id": thread}},
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call",
+                "name": "mcp__devmemory__workflow_start",
+                "call_id": "a",
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call_output",
+                "call_id": "a",
+                "output": [
+                    {
+                        "type": "text",
+                        "text": json.dumps({"id": "run", "step": "explore"}),
+                    }
+                ],
+            },
+        },
+        event,
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"text": "private subagent message"}],
+            },
+        },
+    ]
+    file.write_text("\n".join(map(json.dumps, entries)))
+    summary = {"thread": thread, "spawned": []}
+    assert attach_usage(summary, "run", diagnostic=True)
+    result = summary["session_usage"]["threads"][0]
+    assert result["last_observed_step"] == "explore"
+    assert result["total"]["total_tokens"] == 14
+    assert result["last_message_topic_hint"] == "delegation"
+    assert "private" not in json.dumps(result)

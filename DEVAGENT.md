@@ -102,3 +102,13 @@ python skills/dev/codex_usage.py RUN_ID ROOT.jsonl EXPLORER.jsonl REVIEWER.jsonl
 ```
 
 Bộ đọc lấy chênh lệch total_token_usage tích lũy. Cột total là toàn thread, gồm cả khởi động và trao đổi sau cùng. Dùng thread mới dành riêng cho mỗi lần kiểm thử. Không cộng thêm cached_input_tokens vào input_tokens hoặc reasoning_output_tokens vào output_tokens. Không cộng mặc định tổng của các thread vì phạm vi tổng hợp phụ thuộc CLI. by_observed_phase gán chênh lệch cho bước quan sát qua phản hồi MCP, không phải hóa đơn từng bước. Nhiều mốc chuyển bước trong cùng khoảng được ghi ambiguous. Thread con thiếu mốc riêng được ghi unattributed. Khi không có dữ liệu usage, công cụ báo lỗi thay vì lấy số token JSON thay thế.
+
+### Chẩn đoán phiên kết thúc sớm
+
+Chạy trên máy đã thực hiện bài thử, dùng đúng hai ID trong kết quả trước. Lệnh chỉ đọc rollout cục bộ trong CODEX_HOME/sessions, không khởi động server, không dùng quota và không xuất nội dung hội thoại.
+
+```sh
+python scripts/live_devagent.py --diagnose THREAD_ID RUN_ID
+```
+
+last_observed_step là mốc cuối đọc được từ phản hồi MCP, không chứng minh bước ấy đã hoàn thành. last_message_topic_hint chỉ là gợi ý chủ đề theo từ khóa. Khi thiếu mốc, số liệu ở unattributed thuộc cả thread và không thể tách theo bước. Nếu đã xóa rollout, không thể khôi phục từ worktree. Lần chạy live mới sẽ in thêm bước, phiên bản, số task và thứ tự thao tác từ DB trước khi dọn dữ liệu tạm.

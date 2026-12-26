@@ -53,21 +53,27 @@ def inspect_stream(lines):
     }
 
 
-def attach_usage(summary, run):
+def attach_usage(summary, run, diagnostic=False):
     """Only inspect the fresh thread IDs returned by this execution."""
     sessions = Path(os.getenv("CODEX_HOME", Path.home() / ".codex")) / "sessions"
     paths = []
     for thread in [summary["thread"], *summary["spawned"]]:
         if not isinstance(thread, str) or not re.fullmatch("[0-9a-fA-F-]{36}", thread):
+            summary["usage_error"] = "Missing or invalid CLI thread ID"
             return False
         matches = list(sessions.glob(f"*/*/*/rollout-*-{thread}.jsonl"))
         if len(matches) != 1 or matches[0].is_symlink():
+            summary["usage_error"] = (
+                "Expected one local session rollout under CODEX_HOME/sessions for "
+                + thread
+            )
             return False
         paths.append(matches[0])
     result = subprocess.run(
         [
             sys.executable,
             str(ROOT / "skills/dev/codex_usage.py"),
+            *(["--diagnostic"] if diagnostic else []),
             run,
             *map(str, paths),
         ],
@@ -76,6 +82,9 @@ def attach_usage(summary, run):
         check=False,
     )
     if result.returncode:
+        summary["usage_error"] = (
+            "Unsupported/mixed rollout or missing usage. Inspect rollout locally."
+        )
         return False
     summary["session_usage"] = json.loads(result.stdout)
     return True
@@ -138,7 +147,7 @@ def run(worktree, scratch):
         prompt = f"""dev Use skills/dev/SKILL.md and references in this repo, real DevMemory MCP mode dev from context to completed. Identify workspace {worktree}.
 I explicitly approve this low-risk scope: add only {TARGET} with a regression test that a worker claim hides overlapping tasks from ready and a status read never discloses leases.
 Spawn a real read-only explorer and then a separate real reviewer after edits. Wait for each. No recursion, commits, deployment or other edits. Coordinator alone uses MCP and keeps leases. Record the scope decision. One task, independent false because one MCP account, risk low. Use {sys.executable} -m pytest -q {TARGET} tests/test_workflow.py. Use skills/dev/devagent.py snapshot for evidence.
-One workflow transition per model response. Never simulate tools, report blockers."""
+This is a single noninteractive CLI turn. Keep calling tools until completed. Submit each transition separately, never end the turn between steps. Read-only explorer must run during explore. No pending business decisions: use the confirmed scope above. If a required capability is unavailable stop and name the blocker. Never simulate tools."""
         with (scratch / "events").open("w+") as output:
             result = subprocess.run(
                 [
@@ -171,6 +180,22 @@ One workflow transition per model response. Never simulate tools, report blocker
             runs = db.execute(
                 "SELECT id,json_extract(body,'$.state') FROM runs"
             ).fetchall()
+            summary["progress"] = [
+                {
+                    "id": key,
+                    "version": body["version"],
+                    "step": body["steps"][body["index"]]
+                    if body["index"] < len(body["steps"])
+                    else "completed",
+                    "tasks": len(body["tasks"]),
+                }
+                for key, raw in db.execute("SELECT id,body FROM runs")
+                for body in [json.loads(raw)]
+            ]
+            summary["actions"] = [
+                row[0] for row in db.execute("SELECT action FROM events ORDER BY rowid")
+            ]
+        summary["exit_code"] = result.returncode
         summary["runs"] = runs
         measured = len(runs) == 1 and attach_usage(summary, runs[0][0])
         print(json.dumps(summary, indent=2))
@@ -183,7 +208,7 @@ One workflow transition per model response. Never simulate tools, report blocker
             or runs[0][1] != "completed"
         ):
             raise SystemExit(
-                "Incomplete CLI evidence. Check login, host capabilities and session logs."
+                "Incomplete CLI evidence. See progress, actions, child IDs and usage diagnostics above."
             )
         status = subprocess.check_output(
             ["git", "status", "--porcelain", "--untracked-files=all"],
@@ -205,13 +230,27 @@ One workflow transition per model response. Never simulate tools, report blocker
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--diagnose",
+        nargs=2,
+        metavar=("THREAD", "RUN"),
+        help="Read one existing CLI rollout offline without model calls",
+    )
+    mode.add_argument(
         "--live",
-        required=True,
         action="store_true",
         help="Uses authenticated Codex quota. Retains the worktree.",
     )
-    parser.parse_args()
+    args = parser.parse_args()
+    if args.diagnose:
+        thread, run_id = args.diagnose
+        summary = {"thread": thread, "spawned": []}
+        ok = attach_usage(summary, run_id, diagnostic=True)
+        print(json.dumps(summary, indent=2))
+        if not ok:
+            raise SystemExit(1)
+        return
     worktree = Path(tempfile.mkdtemp(prefix="devagent-live-")) / "devmemory"
     git("worktree", "add", "--detach", str(worktree), "HEAD")
     print("Review retained worktree", worktree, flush=True)

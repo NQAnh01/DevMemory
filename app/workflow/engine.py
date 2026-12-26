@@ -148,6 +148,7 @@ def validate_plan(plan):
     except CycleError:
         raise ValueError("Dependency cycle") from None
     for t in plan.tasks:
+        require(t.id.replace("-", "").replace("_", "").isalnum(), "Invalid task ID")
         for p in t.paths:
             safe_path(p)
 
@@ -233,7 +234,7 @@ def view(r, db, project, workers, claim="", compact=False):
             scopes = [
                 t["paths"]
                 for (body,) in db.execute(
-                    "SELECT body FROM runs WHERE project=? AND json_extract(body,'$.state')='active'",
+                    "SELECT body FROM runs WHERE project=? AND json_extract(body,'$.state') IN ('active','paused')",
                     (project,),
                 )
                 for t in json.loads(body)["tasks"].values()
@@ -637,7 +638,7 @@ class Engine:
                     "Review current task first",
                 )
             for (body,) in db.execute(
-                "SELECT body FROM runs WHERE project=? AND json_extract(body,'$.state')='active'",
+                "SELECT body FROM runs WHERE project=? AND json_extract(body,'$.state') IN ('active','paused')",
                 (project,),
             ):
                 for other in json.loads(body)["tasks"].values():
@@ -657,7 +658,7 @@ class Engine:
             return
         if action == "release":
             require(
-                t["state"] == "working"
+                live(t, now)
                 and actor == t["worker"]
                 and d.get("lease") == t["lease"]
                 and note,

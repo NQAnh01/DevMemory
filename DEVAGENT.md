@@ -84,3 +84,21 @@ Bảng cộng token của đối số chuẩn hóa (gồm giá trị mặc đị
 Dùng `--compact` với CLI hoặc `compact=true` với MCP để chỉ nhận bước kế, phiên bản và task đủ điều kiện. Mã lease chỉ xuất hiện lúc claim. Giữ trong phiên của Worker, không ghi vào log chung. Gọi release kèm lease và nội dung bàn giao trước khi đổi Worker. Khi mất mã, chờ hết hạn hoặc nhờ chủ phiên tạm dừng rồi mở lại sau khi kiểm tra workspace.
 
 Khi gọi trực tiếp pytest hoặc python -m pytest qua helper check, công cụ kiểm báo cáo JUnit XML tạm. Nếu có ca bị bỏ qua, helper trả skipped và mã thoát khác 0 dù pytest trả 0. Với runner khác cần đọc kết quả trực tiếp. Bằng chứng được nộp qua MCP vẫn do client cung cấp.
+
+## Kiểm thử Codex CLI thật trên DevMemory
+
+Dùng Python 3.11+, Git, Codex CLI đã xác thực và môi trường Python có requirements cùng pytest. Để trống cổng loopback 8765. Lệnh dưới dùng quota model, tạo worktree detached từ HEAD và giữ lại worktree để xem diff. Chỉ chạy trên máy tin cậy. CLI cần hỗ trợ multi_agent_v2, xuất JSON và ghi rollout cục bộ.
+
+```sh
+python scripts/live_devagent.py --live
+```
+
+Kịch bản khởi động server thử với DB riêng, yêu cầu Codex dùng skill dev để thêm một regression test, gọi Explorer và Reviewer riêng, chạy test và nộp kết quả. Chỉ chấp nhận phiên completed với ít nhất hai ID con có sự kiện hoàn tất, usage khả dụng và đúng phạm vi Git. Hai thread khác nhau dùng chung tài khoản không thay thế phê duyệt của hai người. Phiên bản CLI khác cấu trúc log có thể chưa được nhận diện. Không chạy lệnh này trong bộ pytest mặc định.
+
+Có thể đọc riêng các tệp rollout JSONL **của chính phiên vừa chạy**, chỉ định phiên gốc trước, sau đó các phiên con. Không chia sẻ tệp log thô vì có thể chứa dữ liệu nhạy cảm.
+
+```sh
+python skills/dev/codex_usage.py RUN_ID ROOT.jsonl EXPLORER.jsonl REVIEWER.jsonl
+```
+
+Bộ đọc lấy chênh lệch total_token_usage tích lũy. Cột total là toàn thread, gồm cả khởi động và trao đổi sau cùng. Dùng thread mới dành riêng cho mỗi lần kiểm thử. Không cộng thêm cached_input_tokens vào input_tokens hoặc reasoning_output_tokens vào output_tokens. Không cộng mặc định tổng của các thread vì phạm vi tổng hợp phụ thuộc CLI. by_observed_phase gán chênh lệch cho bước quan sát qua phản hồi MCP, không phải hóa đơn từng bước. Nhiều mốc chuyển bước trong cùng khoảng được ghi ambiguous. Thread con thiếu mốc riêng được ghi unattributed. Khi không có dữ liệu usage, công cụ báo lỗi thay vì lấy số token JSON thay thế.

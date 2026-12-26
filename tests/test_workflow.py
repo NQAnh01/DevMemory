@@ -419,3 +419,28 @@ def test_real_worktree(tmp_path):
         ).strip()
         == worktree["base"]
     )
+
+
+def test_paused_submission_keeps_scope(engine):
+    e = engine
+    active = send(e, planned(e), "claim", "A")
+    submitted = send(
+        e, active, "submit", "A", lease=active["tasks"]["A"]["lease"], evidence=PROOF
+    )
+    paused = send(e, submitted, "pause")
+    second = planned(e)
+    assert second["ready"] == []
+    with pytest.raises(ValueError, match="Scope"):
+        send(e, second, "claim", "A")
+    send(e, paused, "cancel")
+    assert e.read("p", second["id"])["ready"] == ["A"]
+
+
+def test_stale_release_and_invalid_id(engine, monkeypatch):
+    with pytest.raises(ValueError, match="Invalid task ID"):
+        planned(engine, dict(TASK, id="-_"))
+    r = send(engine, planned(engine), "claim", "A")
+    t = r["tasks"]["A"]
+    monkeypatch.setattr("app.workflow.engine.time.time", lambda: t["until"])
+    with pytest.raises(ValueError, match="Invalid release"):
+        send(engine, r, "release", "A", lease=t["lease"])

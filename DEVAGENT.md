@@ -4,22 +4,32 @@ Chọn Standalone để điều phối trên máy cá nhân hoặc MCP để dù
 
 ## Antigravity Standalone
 
-Cài một lần từ repo DevMemory trên Linux/macOS với Python 3.11 trở lên. Cần mạng để tải thư viện lần đầu. Trình cài dùng uv nếu có, nếu không dùng venv và pip. Không cần chạy DevMemory Server, cài Codex CLI hay cấu hình MCP.
+Cần Git, Bash, Python 3.11+ và venv hoặc uv trên Linux/macOS. Dừng các worker đang chạy rồi cài một lần từ repo DevMemory trên branch `feature/agents`.
 
-```sh
-python3.12 scripts/ai_hub.py install --agent standalone
-python3.12 scripts/ai_hub.py status --agent standalone
+```bash
+./devagent.sh install
 ```
 
-Nếu đã có môi trường Python 3.12, dùng trực tiếp `.venv312/bin/python` thay cho `python3.12`. Sau khi cài, mở lại Antigravity, chọn thư mục dự án và thử từng yêu cầu trong chat.
+Script sao lưu và dọn các bản AI Hub global cũ được nhận diện ở đường dẫn mặc định (kể cả Codex và Claude), tạo lại môi trường riêng, cài 5 workflow và thêm PATH cho Bash/Zsh. Dùng `./devagent.sh install --dry-run` để xem trước. Giữ bản sao trong `~/.config/ai-hub/backups/`. Nếu muốn giữ cả các tích hợp AI Hub cũ, dùng `python3.12 scripts/ai_hub.py install --agent standalone` và tự cấu hình PATH.
 
-```text
-/dev analyze Giải thích luồng đăng nhập, chỉ đọc code
-/dev guided Thêm kiểm tra email và test hồi quy
-/dev status
-/dev resume <ID>
-/dev usage <ID>
-```
+Mở lại terminal và IDE. Gõ `/dev` để xem menu, hoặc nói yêu cầu trực tiếp. Không cần mở trình duyệt, chạy DevMemory Server hay kích hoạt venv.
+
+| Lệnh IDE | Cách dùng |
+|---|---|
+| `/dev` | Ví dụ `/dev Sửa lỗi đăng nhập khi hết hạn phiên` |
+| `/dev-plan` | Phân tích, hỏi thêm, lập kế hoạch |
+| `/dev-review` | Review thay đổi và đề xuất kiểm thử |
+| `/dev-status` | Tiến độ, lịch sử, usage hoặc tiếp tục phiên |
+| `/dev-settings` | Xem cấu hình và hướng dẫn mở cài đặt terminal |
+
+Tất cả mode cũ còn dùng được dưới dạng `/dev fix`, `/dev sandbox`, `/dev resume ID`, v.v. Những alias như `/dev-fix` đã được thu gọn. Workflow riêng đã sửa được giữ nguyên nên danh sách thực tế có thể dài hơn.
+
+### Terminal và chạy nền
+
+- `devagent` mở dashboard tự cập nhật. Ctrl+C chỉ đóng màn hình theo dõi.
+- `devagent settings` mở cài đặt dạng chữ trong dự án hiện tại. Native dùng AI trong IDE. Thêm model qua mục 4 trước khi bật Hybrid miễn phí hoặc cấu hình riêng từng vai trò. Mục 5 gán nhanh một model API cho bốn vai trò cần cho lệnh run. Không nhập khóa trong chat. Dùng keyring hoặc biến môi trường.
+- `devagent update` cập nhật từ bản clone đã cài, cần giữ nguyên vị trí clone và branch feature/agents sạch. Nếu di chuyển repo, chạy lại lệnh cài. Luôn đợi các job kết thúc trước khi cập nhật.
+- `devagent run "Sửa phép cộng" --background --file calc.py --test python -m unittest discover -s tests` chạy một task nền, cần Git sạch, Docker, image và các model API đã cấu hình như phần dưới. `devagent jobs` xem kết quả và đường dẫn log. Mỗi task có tiến trình riêng tự thoát. Nếu cần hỏi thêm, chế độ nền không có stdin và sẽ dừng, xem log để tiếp tục trong IDE. Không tự khởi động lại sau reboot. Giữ log riêng vì có thể chứa thông tin dự án.
 
 - Workflow toàn cục ở `~/.gemini/antigravity/global_workflows/dev.md` và `~/.gemini/config/workflows/dev.md` để hỗ trợ các bố cục cấu hình khác nhau. Nếu thiếu lệnh, kiểm tra mục Workflows → Global trong IDE và xung đột với workflow cùng tên của project. Có thể yêu cầu IDE đọc trực tiếp `~/.devagent/skills/dev/SKILL.md` với chế độ Standalone.
 - Runtime và skills được sao chép vào `~/.devagent`. Không cần kích hoạt venv trong từng project. Kiểm tra từ terminal bằng `~/.devagent/bin/devagent status`. IDE vẫn cần quyền đọc thư mục này và chạy lệnh. Việc phân công subagent phụ thuộc khả năng và quyền của IDE.
@@ -59,7 +69,7 @@ Dùng `dashboard ID --watch` để cố định phiên. Nhấn Ctrl+C chỉ dừ
 
 Các ví dụ viết tắt `devagent` tương ứng với `~/.devagent/bin/devagent`.
 
-Gõ `/dev` hoặc `/dev-help` trong chat mới. Workflow yêu cầu IDE chạy `~/.devagent/bin/devagent menu` và hiển thị nguyên văn 20 lựa chọn, gợi ý review nếu Git có thay đổi hoặc tiếp tục phiên đang mở. Menu không tự tạo phiên. Trả lời bằng số kèm yêu cầu trong cùng cuộc trò chuyện. Trình cài cũng đăng ký các workflow có tiền tố `/dev-` trong hai thư mục global, gồm `/dev-auto`, `/dev-analyze`, `/dev-test`, `/dev-impact` và `/dev-sandbox`. Dropdown phụ thuộc phiên bản IDE và quyền đọc file của IDE. Nếu không thấy menu, kiểm tra trực tiếp bằng CLI.
+Gõ `/dev` hoặc `/dev help` để IDE hiển thị 5 lựa chọn từ `devagent menu` kèm gợi ý theo Git và phiên đang mở. Trả lời bằng số trong cùng chat. Dropdown phụ thuộc IDE.
 
 ### Code và chạy test cách ly
 
@@ -70,7 +80,7 @@ docker pull python:3.12-slim
 ~/.devagent/bin/devagent menu
 ```
 
-Trong chat thử `/dev-sandbox Sửa hàm cộng trong calc.py. Chạy python -m unittest discover -s tests bằng python:3.12-slim. Dùng Native IDE.` Thay tên file và lệnh test cho đúng dự án. Không gửi lệnh test do model tự nghĩ ra nếu chưa kiểm tra. Chọn một bộ test đáng tin cậy ngoài phạm vi chỉnh sửa.
+Trong chat thử `/dev sandbox Sửa hàm cộng trong calc.py. Chạy python -m unittest discover -s tests bằng python:3.12-slim. Dùng Native IDE.` Thay tên file và lệnh test cho đúng dự án. Không gửi lệnh test do model tự nghĩ ra nếu chưa kiểm tra. Chọn một bộ test đáng tin cậy ngoài phạm vi chỉnh sửa.
 
 Trong bước execute, IDE dùng CLI sau khi claim. Ví dụ giao một task cho coding worker đã cấu hình trong Model Hub:
 
@@ -110,7 +120,7 @@ Sau khi review API chấp nhận và container mới kiểm tra lại, completed
 
 ## Model Hub và Jev
 
-Cài lại Standalone sau khi cập nhật branch. Mở terminal trong **dự án đích** và chạy:
+Ưu tiên `devagent settings` trong dự án đích. Nếu muốn dùng lại giao diện web cũ, chỉ khi đó mới chạy lệnh sau.
 
 ```sh
 ~/.devagent/bin/devagent hub ui

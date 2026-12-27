@@ -30,6 +30,7 @@ def register(commands):
     for mode in ("sandbox", "run"):
         p = commands.add_parser(mode)
         if mode == "run":
+            p.add_argument("--background", action="store_true")
             p.add_argument("goal", help="single scoped low-risk task")
             p.add_argument("--mode", choices=["quick", "dev"], default="quick")
         else:
@@ -229,7 +230,9 @@ def ask(hub, engine, args, role, brief, lease=""):
         request.model = ""
         request.difficulty = "auto"
     response = worker(hub, engine, request, dict(brief=brief, lease=lease))
-    require("answer" in response, f"Assign an API model for {role} in hub ui")
+    require(
+        "answer" in response, f"Assign an API model for {role} in devagent settings"
+    )
     return clean(response["answer"])
 
 
@@ -286,7 +289,7 @@ def execute(root, engine, project, folder, args):
                 for k in ("analyst", "planner", "reviewer")
             )
             and any(policy["routes"].get(args.role, [])),
-            "Configure Hybrid, analyst, planner, reviewer and coding role in hub ui",
+            "Configure Hybrid, analyst, planner, reviewer and coding role in devagent settings",
         )
         args.task = "code"
         r = engine.apply(

@@ -60,7 +60,7 @@ migration.hub.subprocess.run = lambda *a,**kw: None
     assert not managed.exists() and edited.read_text() == "My edits"
     assert rules.read_text().strip() == "User instructions"
     assert data.read_bytes() == b"untouched"
-    assert (home / ".gemini/config/workflows/dev-sandbox.md").exists()
+    assert (home / ".gemini/config/workflows/dev-settings.md").exists()
     assert list(
         (manifest.parent / "backups").glob(
             "*/home/.agents/skills/analyze-task/SKILL.md"
@@ -79,3 +79,37 @@ def test_custom_workflow_and_symlink_are_preserved(tmp_path):
     path.symlink_to(other)
     assert run(tmp_path, "scripts/reinstall_standalone.py", "--dry-run").returncode != 0
     assert path.is_symlink() and other.read_text() == "custom"
+
+
+def test_compact_migration(tmp_path):
+    folder = tmp_path / ".gemini/config/workflows"
+    folder.mkdir(parents=True)
+    old = folder / "dev-fix.md"
+    old.write_text("old alias")
+    custom = folder / "dev-test.md"
+    custom.write_text("mine")
+    profile = tmp_path / ".bashrc"
+    profile.write_text("# personal\n")
+    result = run(
+        tmp_path,
+        "-c",
+        """
+import sys,os
+os.environ['SHELL']='/bin/bash'
+sys.path.insert(0, 'scripts')
+import reinstall_standalone as m
+p=m.hub.GEMINI/'config/workflows/dev-fix.md'
+m.hub.save({str(p):m.hub.digest(p)})
+m.hub.standalone_runtime=lambda _:None
+m.hub.subprocess.run=lambda *a,**kw:None
+m.reinstall(False,True)
+m.reinstall(False,True)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert not old.exists() and custom.read_text() == "mine"
+    assert (
+        profile.read_text().startswith("# personal")
+        and profile.read_text().count(".devagent/bin") == 1
+    )
+    assert (tmp_path / ".devagent/source-path").read_text() == str(ROOT)

@@ -199,6 +199,8 @@ def main():
 
     sandbox.register(commands)
     exchange.register(commands)
+    commands.add_parser("settings")
+    commands.add_parser("jobs")
     commands.add_parser("menu")
     commands.add_parser("impact").add_argument("path", nargs="?")
     start = commands.add_parser("start")
@@ -226,8 +228,28 @@ def main():
         return print(
             json.dumps(exchange.exchange(engine, project, args), ensure_ascii=False)
         )
+    from hub import terminal
+
+    if args.command == "settings":
+        return terminal.settings(root, project, folder)
+    if args.command == "jobs":
+        return terminal.jobs(root, project)
     if args.command in ("sandbox", "run"):
-        return print(json.dumps(sandbox.execute(root, engine, project, folder, args)))
+        if getattr(args, "background", False):
+            require(
+                "--background" in sys.argv[1 : sys.argv.index("--test")],
+                "Place --background before --test",
+            )
+            return terminal.launch(root, project)
+        return print(
+            json.dumps(
+                terminal.run_job(
+                    root,
+                    project,
+                    lambda: sandbox.execute(root, engine, project, folder, args),
+                )
+            )
+        )
     if args.command in ("menu", "impact"):
         from hub.navigation import impact, menu
 

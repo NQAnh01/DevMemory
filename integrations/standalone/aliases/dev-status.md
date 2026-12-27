@@ -1,5 +1,5 @@
 ---
-description: DevAgent Standalone · status
+description: DevAgent · Tiến độ, lịch sử, token và tiếp tục phiên
 ---
 
-Read ~/.gemini/antigravity/global_workflows/dev.md and follow it as /dev status plus the user's remaining text. If a request or ID is required but missing, ask for it. Keep the current workspace root.
+Follow ~/.gemini/antigravity/global_workflows/dev.md. Default to /dev status, optionally with a run ID. Map requests for history, usage, resume, pause or stop to that /dev action. Ask if the run ID is ambiguous. Never start a new run.

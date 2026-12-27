@@ -53,11 +53,11 @@ print('Passed')
 
 def test_menu_and_graph(repo, tmp_path):
     e = Engine(tmp_path)
-    assert "/dev-analyze" in menu(e, "p", repo, "main")
+    assert "/dev analyze" in menu(e, "p", repo, "main")
     r = e.apply("p", "local-agent", "start", summary="test")
     (repo / "dirty").touch()
     panel = menu(e, "p", repo, "main")
-    assert "/dev-resume " + r["id"] in panel and "→ /dev-review" in panel
+    assert "/dev resume " + r["id"] in panel and "→ /dev-review" in panel
     assert impact(repo, "calc.py")["dependents"] == ["checks.py", "client.py"]
     assert impact(repo, "page.ts")["imports"] == ["data.ts"]
     assert not list((tmp_path / "data").glob("hub.db"))

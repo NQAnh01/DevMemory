@@ -1,2 +1,8 @@
 #!/bin/sh
+if [ "$#" -eq 0 ]; then
+    set -- dashboard --watch
+elif [ "$1" = update ]; then
+    src=$(cat "$HOME/.devagent/source-path") || exit 1
+    exec "$src/devagent.sh" update
+fi
 exec "$HOME/.devagent/venv/bin/python" -I "$HOME/.devagent/runtime/run.py" "$@"

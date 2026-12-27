@@ -222,3 +222,32 @@ def test_quota_and_budget(hub, monkeypatch):
     )
     with pytest.raises(ValueError, match="budget"):
         gateway.invoke(hub, paid, models[paid], "planner", "plan")
+
+
+def test_terminal_without_web(hub, tmp_path, monkeypatch):
+    from integrations.standalone.hub.terminal import settings
+
+    def submit(*keys):
+        answers = iter((*keys, "0"))
+        monkeypatch.setattr("builtins.input", lambda _: next(answers))
+        settings(tmp_path, "p", tmp_path)
+
+    submit(
+        "4",
+        "https://example.org/v1",
+        "test-model",
+        "Example",
+        "y",
+        "",
+        "n",
+        "2",
+        "1",
+        "y",
+    )
+    assert hub.state()["policy"]["enabled"]
+    assert hub.route("developer")[0][1]["model"] == "test-model"
+    assert hub.route("developer", True) == [] and hub.route("planner") == []
+    submit("5", "1", "y")
+    assert hub.route("planner") and hub.route("developer", True)
+    submit("1", "y")
+    assert not hub.route("developer")

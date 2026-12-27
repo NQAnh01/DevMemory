@@ -9,26 +9,11 @@ import subprocess
 from app.workflow.engine import require, safe_path
 
 ACTIONS = [
-    ("auto", "Tự chọn quy trình"),
-    ("analyze", "Phân tích source"),
-    ("discover", "Làm rõ yêu cầu"),
-    ("plan", "Lập kế hoạch"),
-    ("guided", "Triển khai có duyệt"),
-    ("quick", "Sửa nhỏ"),
-    ("fix", "Sửa lỗi"),
-    ("refactor", "Tái cấu trúc"),
-    ("impact", "Ảnh hưởng của file"),
-    ("audit", "Kiểm tra dự án"),
-    ("review", "Review thay đổi"),
-    ("verify", "Chạy lại kiểm thử"),
-    ("dashboard", "Xem tiến độ"),
-    ("resume", "Tiếp tục phiên"),
-    ("pause", "Tạm dừng"),
-    ("stop", "Hủy phiên"),
-    ("history", "Lịch sử"),
-    ("usage", "Token và chi phí"),
-    ("hub", "Cấu hình model"),
-    ("sandbox", "Code và test trong Docker"),
+    ("dev", "Phát triển tính năng hoặc sửa lỗi"),
+    ("dev-plan", "Phân tích và lập kế hoạch"),
+    ("dev-review", "Review và kiểm thử"),
+    ("dev-status", "Tiến độ và tiếp tục công việc"),
+    ("dev-settings", "Cài đặt"),
 ]
 
 
@@ -51,15 +36,15 @@ def menu(engine, project, folder, branch):
         "━" * 42,
     ]
     for i, (key, label) in enumerate(ACTIONS, 1):
-        lines.append(f"{i:02}  /dev-{key:<12} {label}")
+        lines.append(f"{i:02}  /{key:<15} {label}")
     lines.append("\nGợi ý")
     for r in pending[:3]:
-        action = "resume" if r["state"] in ("paused", "active") else "dashboard"
-        lines.append(f"→ /dev-{action} {r['id']}  ({r['state']})")
+        action = "dev resume" if r["state"] in ("paused", "active") else "dev-status"
+        lines.append(f"→ /{action} {r['id']}  ({r['state']})")
     if changed:
         lines.append("→ /dev-review  · Kiểm tra thay đổi chưa commit")
     if not pending and not changed:
-        lines.append("→ /dev-analyze  · Khảo sát dự án")
+        lines.append("→ /dev analyze  · Khảo sát dự án")
     lines.append("Chọn số hoặc nhập lệnh kèm yêu cầu.")
     return "\n".join(lines)
 

@@ -55,7 +55,8 @@ def test_local_workflow(tmp_path):
     hub("status")
     workflow = home / ".gemini/antigravity/global_workflows/dev.md"
     assert "Standalone" in workflow.read_text()
-    for name in ["dev-help", "dev-sandbox", "dev-analyze", "dev-status"]:
+    assert len(list(workflow.parent.glob("dev*.md"))) == 5
+    for name in ["dev-plan", "dev-review", "dev-settings", "dev-status"]:
         alias = workflow.with_name(name + ".md")
         assert (
             alias.is_file()

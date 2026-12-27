@@ -96,7 +96,19 @@ def validate_pair(r, other, final=False):
             verify_receipt(row)
     a, b = r["plan"], other["plan"]
     shared = a["ac"].keys() & b["ac"].keys()
-    require(a["contracts"] == b["contracts"] and shared
+    def contract(value):
+        try:
+            obj = json.loads(value)
+            if isinstance(obj, (dict,list)):
+                return digest(obj)
+        except ValueError:
+            pass
+        return digest(value.strip().encode())
+    if a.get("suites") or b.get("suites"):
+        require(a.get("suites") and b.get("suites") and all(
+                a["ac"][k]["then"] == b["ac"][k]["then"] for k in shared),
+                "Shared business AC mismatch")
+    require(contract(a["contracts"]) == contract(b["contracts"]) and shared
             and (a.get("adapter") != b.get("adapter")
                  or all(a["ac"][k]["then"] == b["ac"][k]["then"] for k in shared)),
             "Shared contract or acceptance mismatch")

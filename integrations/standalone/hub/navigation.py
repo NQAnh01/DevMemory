@@ -18,7 +18,7 @@ ACTIONS = [
 
 def menu(engine, project, folder, branch):
     runs = engine.read(project)["runs"]
-    pending = [r for r in runs if r["state"] not in ("completed", "cancelled")]
+    pending = [r for r in runs if r["state"] not in ("completed", "cancelled", "native_closed")]
     name = "".join(c if c.isprintable() else "?" for c in folder.name)
     lines = [
         "🚀 DevAgent  /  Standalone",
@@ -166,7 +166,7 @@ def related(files):
     return edges, sorted(unresolved)
 
 
-def affected(files, roots):
+def affected(files, roots, classify=False):
     edges, unresolved = related(files)
     neighbors = {}
     for src, targets in edges.items():
@@ -179,4 +179,7 @@ def affected(files, roots):
             if other not in seen:
                 todo.append(other)
                 seen.add(other)
+    if classify:
+        direct = set(roots).union(*(neighbors.get(p, set()) for p in roots))
+        return direct, seen - direct, set(unresolved) & seen
     return seen, set(unresolved) & seen

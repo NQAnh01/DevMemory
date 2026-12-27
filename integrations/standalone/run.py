@@ -29,6 +29,10 @@ def render(engine, root, run):
     if not run:
         return "\n".join([*lines, "⚪ No runs in this project"])
     state = run["state"]
+    if state in ("native", "native_closed"):
+        label = "Native · IDE edits" if state == "native" else "Native · closed"
+        return "\n".join([*lines, f"Run          {run['id']}", label,
+                          "Manual review required · NO MANAGED APPROVAL"])
     status, marker = {
         "active": ("🟢 Running", "🔄"),
         "completed": ("✅ Completed", "✅"),
@@ -117,7 +121,8 @@ def execute(engine, project, args):
     if command == "start":
         payload = dict(action="start", summary=args.title, data={"mode": args.mode})
     elif command == "submit":
-        body = json.loads(sys.stdin.read(65537))
+        from hub.lifecycle import read_body
+        body = read_body(args.file, engine.folder)
         require(
             isinstance(body, dict)
             and set(body) <= {"version", "action", "task", "summary", "data"},
@@ -145,6 +150,9 @@ def execute(engine, project, args):
                        summary=command, task=getattr(args, "task", ""))
         if command == "review":
             payload["data"] = dict(decision=args.decision)
+            if args.assessment:
+                from hub.lifecycle import read_body
+                payload["data"]["assessment"] = read_body(args.assessment,engine.folder)
     return engine.apply(project, actor, **payload, request=payload, compact=True)
 
 
@@ -160,7 +168,9 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
-    commands.add_parser("doctor")
+    from hub import lifecycle
+    lifecycle.register(commands)
+    commands.add_parser("doctor").add_argument("--run")
     recovery = commands.add_parser("recover")
     recovery.add_argument("title")
     recovery.add_argument("context", type=Path)
@@ -177,12 +187,15 @@ def main():
     for name in ("submit", "usage", "history", "approve", "review", "qa", "repair", "release", "share", "reconcile"):
         part = commands.add_parser(name)
         part.add_argument("run")
+        if name == "submit":
+            part.add_argument("--file", type=Path, action="append")
         if name in ("approve", "review", "qa", "repair", "release", "share", "reconcile"):
             part.add_argument("version", type=int)
         if name in ("review", "repair", "release"):
             part.add_argument("task")
         if name == "review":
             part.add_argument("decision", choices=["accept", "reject"])
+            part.add_argument("--assessment", type=Path)
     board = commands.add_parser("dashboard")
     board.add_argument("run", nargs="?", default="")
     board.add_argument("--watch", action="store_true")
@@ -199,7 +212,11 @@ def main():
     engine = Factory(root, folder)
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
     from hub import recovery
+    if args.command in lifecycle.ACTIONS + lifecycle.CHECKS:
+        return print(json.dumps(lifecycle.execute(engine, project, args), ensure_ascii=False))
     if args.command == "doctor":
+        if args.run:
+            return print(json.dumps(lifecycle.diagnose(engine,project,args.run,qa=True)))
         return print(json.dumps(recovery.doctor(folder)))
     if args.command == "recover":
         return print(json.dumps(recovery.recover(engine, root, args)))

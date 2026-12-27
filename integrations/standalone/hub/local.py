@@ -162,8 +162,9 @@ def write_local(engine, project, args):
 
     if op == "apply":
         require(digest(current) == r["baseline"], "Local work changed")
-        regions = {p: v for t in r["tasks"].values() for p, v in t["regions"].items()}
-        candidate(files, regions, r["changes"])
+        from . import scope
+        regions, edits = scope.combine(r["tasks"])
+        scope.check(files, regions, r["changes"], edits)
         require(all(p not in files or files[p][1] in (0o644, 0o755) for p in paths),
                 "Nonstandard permissions. Apply manually")
         data = patch(files, r["changes"])

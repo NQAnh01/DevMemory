@@ -12,16 +12,16 @@ import time
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, StringConstraints, ValidationError
 from app.safety import clean
 from app.workflow.engine import Engine, require, step, view
 from .core import Schema
 from .snapshot import candidate, digest, permitted, snapshot
-from . import sandbox
+from . import sandbox, scope, suites
 
-Text = Annotated[str, Field(min_length=1, max_length=2048)]
+Text = Annotated[str, Field(min_length=1, max_length=32768)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
-Category = Literal["normal", "negative", "boundary", "retry", "regression"]
+Category = Literal["normal", "negative", "boundary", "retry", "regression", "concurrency"]
 
 
 class Fact(Schema):
@@ -52,11 +52,32 @@ class Task(Schema):
     id: Key
     goal: Text
     needs: list[Key]
-    regions: dict[Text, list[int]] = Field(min_length=1)
+    replacements: dict[Text, dict[str, Annotated[str, StringConstraints(strip_whitespace=False)]]] = Field(default_factory=dict)
+    regions: dict[Text, list[int] | list[list[int]]] = Field(min_length=1)
     criteria: list[Key] = Field(min_length=1)
 
 
+class Case(Schema):
+    id: Text = Field(pattern=r"^TC-[\w-]+$")
+    ac: Key
+    category: Category
+    input: Text
+    action: Text
+    expected: Text
+
+
+class Suite(Schema):
+    id: Key
+    kind: Literal["FUNC-ONLY", "UI-CHANGE"]
+    image: Text = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    inputs: list[Text] = Field(min_length=1)
+    tests: list[Text]
+    cases: list[Case] = Field(min_length=1)
+
+
 class Plan(Schema):
+    suites: list[Suite] = Field(default_factory=list)
+    new_tests: list[Text] = Field(default_factory=list)
     intent: Text
     rules: Text
     flow: Text
@@ -83,22 +104,14 @@ class Plan(Schema):
     excluded_tests: dict[Text, Text] = Field(default_factory=dict)
     dispatch: dict[Key, Literal["developer", "frontend", "backend"]] = Field(default_factory=dict)
     cleanup: Literal["fixture-only", "persistent"] = "persistent"
-    review_policy: Literal["local", "independent"]
+    review_policy: Literal["local", "session", "independent"]
     audit_na: dict[Key, Text]
     ac: dict[Key, Criterion] = Field(min_length=1)
     tasks: list[Task] = Field(min_length=1)
 
 
-class Case(Schema):
-    id: Text = Field(pattern=r"^TC-[\w-]+$")
-    ac: Key
-    category: Category
-    input: Text
-    action: Text
-    expected: Text
-
-
 class Discovery(Schema):
+    indirect: dict[Text, Text] = Field(default_factory=dict)
     roots: list[Text] = Field(min_length=1)
     facts: list[Fact] = Field(min_length=1)
     callers: Text
@@ -134,11 +147,17 @@ def close_discovery(r, data, files):
             "Independent source citations required")
     require(set(d.citations["legacy"]) != set(d.citations["contracts"]),
             "Separate legacy and contract citations required")
-    seen, unresolved = affected(files, d.roots)
+    direct, indirect, unresolved = affected(files, d.roots, classify=True)
+    require(d.indirect.keys() <= indirect and all(
+            reason.startswith(("impact:", "unrelated:")) and len(reason.split(":",1)[1].strip()) >= 12
+            for reason in d.indirect.values()), "Classify indirect dependencies with rationale")
+    seen = direct | (indirect - d.indirect.keys())
     required = {p for p in seen if p in files} | {
         p for p in files if Path(p).name in ("AGENTS.md", "PLAN.md", "PHASE.md", "TASKS.md")}
-    require(required <= {f.file for f in d.facts}, "Missing caller, dependency or rule evidence")
-    require(unresolved <= d.resolutions.keys(), "Resolve dynamic links and skipped files")
+    missing = required - {f.file for f in d.facts}
+    require(not missing, "Missing caller, dependency or rule evidence: " + ", ".join(sorted(missing)[:30]))
+    unresolved = {p for p in unresolved if not d.resolutions.get(p,"").strip()}
+    require(not unresolved, "Resolve dynamic links and skipped files: " + ", ".join(sorted(unresolved)[:30]))
     if r.get("context"):
         r.setdefault("known_facts", []).extend(r["context"]["facts"])
     r["context"] = d.model_dump()
@@ -158,6 +177,9 @@ def downstream(tasks, roots):
 
 
 def invalidate(r, invalid, repair=False):
+    touched = [p for t in r["tasks"].values() for p in t.get("paths", [])]
+    if len(set(touched)) != len(touched):
+        invalid = set(r["tasks"])
     for key, task in r["tasks"].items():
         if key in invalid:
             for path in task.get("paths", []):
@@ -169,7 +191,7 @@ def invalidate(r, invalid, repair=False):
     r["cases"] = [tc for k, t in r["tasks"].items()
                   if k not in invalid and t["state"] == "testing"
                   for tc in t.get("locked_cases", [])]
-    for k in ("qa", "review", "suite", "candidate", "receipt", "attestation"):
+    for k in ("qa", "review", "suite", "candidate", "receipt", "attestation", "assessment"):
         r.pop(k, None)
 
 
@@ -209,7 +231,8 @@ def inventory_files(files):
 
 def restore_independent(r, tasks, plan, files):
     prior = r.pop("held", None)
-    if not prior:
+    if not prior or prior.get("extended") or plan.suites or any(t.replacements for t in plan.tasks) or any(
+            isinstance(v[0],list) for t in plan.tasks for v in t.regions.values()):
         return
     new = plan.model_dump()
     for key, t in tasks.items():
@@ -238,11 +261,19 @@ def check_fact(fact, files):
 
 
 def package(r):
-    return digest([r["id"], r["title"], r["baseline"], r["decisions"], r.get("gate1"),
-                   r["plan"], sandbox.argv(r["plan"]["kind"], r["plan"].get("adapter", "")), r["plan_version"]] + ([r["recovery"]] if "recovery" in r else []))
+    value = [r["id"], r["title"], r["baseline"], r["decisions"], r.get("gate1"),
+             r["plan"], sandbox.argv(r["plan"]["kind"], r["plan"].get("adapter", "")), r["plan_version"]]
+    if r["plan"].get("suites"):
+        value.append([sandbox.argv(s["kind"], suites.adapter(s)) for s in r["plan"]["suites"]])
+    if "recovery" in r:
+        value.append(r["recovery"])
+    return digest(value)
 
 
 def prepare(r, data, files):
+    if isinstance(data,dict) and isinstance(data.get("suites"),list) and data["suites"] and isinstance(data["suites"][0],dict):
+        data = dict(data)
+        data.setdefault("image",data["suites"][0].get("image"))
     plan = Plan.model_validate(data)
     require(not plan.offload or r.get("sharing"), "Share permission required")
     require(not plan.unknowns and not r["frontier"], "Open frontier or unknowns")
@@ -253,32 +284,39 @@ def prepare(r, data, files):
     coverage = {kind for ac in plan.ac.values() for kind in ac.coverage}
     require({"normal", "regression"} <= coverage and set(plan.waivers) ==
             {"negative", "boundary", "retry"} - coverage, "Incomplete coverage or waiver")
-    scenarios = set()
-    for ac in plan.ac.values():
-        require(len(ac.coverage) == 1, "One scenario per coverage category")
-        try:
-            value = digest(json.loads(ac.given))
-        except ValueError:
-            value = " ".join(ac.given.split())
-        key = (value, " ".join(ac.when.casefold().split()))
-        require(key not in scenarios, "Duplicate scenario")
-        scenarios.add(key)
-    if plan.kind == "UI-CHANGE":
-        require(all(ac.given != "page" for ac in plan.ac.values()),
-                "Select distinct heading levels for UI scenarios")
-    for ac in plan.ac.values():
-        sandbox.scenario(ac.when, ac.given, ac.coverage[0], plan.kind)
-    actions = {ac.when for ac in plan.ac.values()}
     adapter = ""
-    if actions & {"phpunit", "vue"}:
-        require(len(actions) == 1, "One adapter per plan")
-        adapter = next(iter(actions))
+    if plan.suites:
+        require(plan.image == plan.suites[0].image, "Default image must match first suite")
+        suites.validate(plan, files)
+    else:
+        require(not plan.new_tests, "New tests need explicit suite bindings")
+        scenarios = set()
         for ac in plan.ac.values():
-            if adapter == "phpunit":
-                require(ac.given.split("::")[0] in plan.regression_files and ac.then == "PASS",
-                        "Freeze PHPUnit tests and expect PASS")
-            else:
-                require(json.loads(ac.given)["component"] in plan.inputs, "Missing Vue component")
+            require(len(ac.coverage) == 1 and "concurrency" not in ac.coverage, "One scenario per coverage category")
+            try:
+                value = digest(json.loads(ac.given))
+            except ValueError:
+                value = " ".join(ac.given.split())
+            key = (value, " ".join(ac.when.casefold().split()))
+            require(key not in scenarios, "Duplicate scenario")
+            scenarios.add(key)
+        if plan.kind == "UI-CHANGE":
+            require(all(ac.given != "page" for ac in plan.ac.values()),
+                    "Select distinct heading levels for UI scenarios")
+        for ac in plan.ac.values():
+            sandbox.scenario(ac.when, ac.given, ac.coverage[0], plan.kind)
+        actions = {ac.when for ac in plan.ac.values()}
+        adapter = ""
+        if actions & {"phpunit", "vue"}:
+            require(len(actions) == 1, "One adapter per plan")
+            adapter = next(iter(actions))
+            for ac in plan.ac.values():
+                if adapter == "phpunit":
+                    require(ac.given.split("::")[0] in plan.regression_files and ac.then == "PASS",
+                            "Freeze PHPUnit tests and expect PASS")
+                    suites.check_method(files, ac.given)
+                else:
+                    require(json.loads(ac.given)["component"] in plan.inputs, "Missing Vue component")
     require(set(plan.invariants) == {k for k, ac in plan.ac.items() if "regression" in ac.coverage},
             "Map legacy invariants to regression criteria")
     for proof in plan.invariants.values():
@@ -295,27 +333,25 @@ def prepare(r, data, files):
     for task in plan.tasks:
         require(task.id not in tasks and set(task.needs) <= tasks.keys(),
                 "Duplicate task or dependency out of order")
-        require(not paths.intersection(task.regions), "Overlapping task files")
-        for path, region in task.regions.items():
-            permitted(path)
-            if hasattr(files, "allowed"):
-                files.allowed(path)
-            require(len(region) == 2, "Specify inclusive line range")
-            start, end = region
-            if path in files:
-                require(1 <= start <= end <= len(files[path][0].decode().splitlines()),
-                        "Invalid existing region")
-            else:
-                require(region == [1, 0], "New files require [1,0]")
+        scope.validate(files, task.regions, task.replacements)
+        require(not ids.intersection(task.criteria), "One owner per AC")
+        for prior in tasks.values():
+            for path in prior["regions"].keys() & task.regions.keys():
+                require(path in files and prior["id"] in task.needs and all(
+                        b < c or d < a for a,b in scope.ranges(prior["regions"][path])
+                        for c,d in scope.ranges(task.regions[path])), "Overlapping task files or missing dependency")
         paths.update(task.regions)
         ids.update(task.criteria)
         tasks[task.id] = dict(**task.model_dump(), paths=list(task.regions),
                               state="todo", repairs=0)
     require(paths <= set(r["context"]["roots"]), "Scope outside discovery")
     from .navigation import affected
-    scope, _ = affected(files, paths)
+    impacted, _ = affected(files, paths)
     inventory = inventory_files(files)
-    protected = (inventory & scope) | set(plan.regression_files)
+    require(set(plan.new_tests) <= paths - files.keys() and
+            all(test_file(p) and p.endswith("Test.php") for p in plan.new_tests),
+            "New test must be a scoped new PHPUnit file")
+    protected = (inventory & impacted) | set(plan.regression_files)
     require(not paths.intersection(inventory), "Existing tests are read-only")
     require(not paths.intersection(protected), "Regression sources are immutable")
     require(protected == set(plan.regression_files) and protected <= set(plan.inputs),
@@ -327,7 +363,7 @@ def prepare(r, data, files):
     require(len(plan.inputs) == len(set(plan.inputs)), "Duplicate QA input")
     require(ids == plan.ac.keys() and all(k.startswith("AC-") for k in ids), "AC mapping")
     require(paths <= set(plan.inputs) <= files.keys() | paths, "Missing QA input")
-    if hasattr(files, "sizes"):
+    if not plan.suites and hasattr(files, "sizes"):
         from .snapshot import LIMIT
         require(len(plan.inputs) <= 20000 and sum(files.sizes.get(p, 0) for p in plan.inputs) <= LIMIT,
                 "QA payload exceeds budget")
@@ -349,7 +385,7 @@ def submit_candidate(r, task, data, files):
             and data.get("lease") == t["lease"], "Live task lease required")
     changes = data["files"]
     require(set(changes) == set(t["paths"]), "Expected exact approved files")
-    proposed = candidate(files, t["regions"], changes)
+    proposed = scope.submit(files, r["tasks"], t, r["changes"], changes)
     for proof in r["plan"]["invariants"].values():
         require(proof["quote"] in [line.strip() for line in proposed[proof["file"]][0].decode().splitlines()],
                 "Legacy invariant removed")
@@ -357,15 +393,28 @@ def submit_candidate(r, task, data, files):
     require(len({c["id"] for c in cases}) == len(cases)
             and {c["id"] for c in cases}.isdisjoint(c["id"] for c in r["cases"]),
             "Duplicate TC")
-    expected = {(ac, cat) for ac in t["criteria"] for cat in r["plan"]["ac"][ac]["coverage"]}
-    require(len(cases) == len(expected) and
-            {(c["ac"], c["category"]) for c in cases} == expected and
-            all((c["input"], c["action"], c["expected"]) ==
-                tuple(r["plan"]["ac"][c["ac"]][k] for k in ("given", "when", "then"))
-                for c in cases),
-            "Missing coverage or changed expected")
+    if r["plan"].get("suites"):
+        expected = {tc["id"]:tc for suite in r["plan"]["suites"] for tc in suite["cases"]
+                    if tc["ac"] in t["criteria"]}
+        require(expected == {tc["id"]:tc for tc in cases}, "Changed suite cases")
+        for suite in r["plan"]["suites"]:
+            for tc in suite["cases"]:
+                if tc["action"] == "phpunit" and tc["input"].split("::")[0] in changes:
+                    suites.check_method(proposed, tc["input"])
+        added = {p:v for p,v in changes.items() if p in r["plan"]["new_tests"]}
+        require(t.get("locked_tests",added) == added, "Cannot change locked test source")
+    else:
+        expected = {(ac, cat) for ac in t["criteria"] for cat in r["plan"]["ac"][ac]["coverage"]}
+        require(len(cases) == len(expected) and
+                {(c["ac"], c["category"]) for c in cases} == expected and
+                all((c["input"], c["action"], c["expected"]) ==
+                    tuple(r["plan"]["ac"][c["ac"]][k] for k in ("given", "when", "then"))
+                    for c in cases),
+                "Missing coverage or changed expected")
     if "locked_cases" in t:
         require(t["locked_cases"] == cases, "Cannot weaken locked tests")
+    if r["plan"].get("suites"):
+        t["locked_tests"] = added
     t.update(state="testing", locked_cases=cases, accepted_lease=digest(t["lease"]))
     t.pop("lease")
     r["cases"].extend(cases)
@@ -394,7 +443,7 @@ def verify_receipt(r):
 
 
 def audit_review(r):
-    require(r["plan"]["review_policy"] == "local",
+    require(r["plan"]["review_policy"] in ("local", "session"),
             "BLOCKED: separate authenticated reviewer unavailable")
     verify_receipt(r)
     audits = {}
@@ -501,6 +550,11 @@ def transition(r, action, task, data, files, now):
     if action == "reconcile":
         require(r["index"] == 2 and "qa" not in r, "No interrupted runner")
         name = "devagent-" + r["attempt"]
+        if r.get("plan", {}).get("suites"):
+            for suite in r["plan"]["suites"]:
+                part = digest([r["attempt"],suite["id"]])[:32]
+                require(not sandbox.docker(["ps","-a","--filter","name=^/devagent-"+part+"(-base)?$",
+                                            "--format","{{.ID}}"]).strip(), "Outstanding suite container")
         require(not sandbox.docker(["ps", "-a", "--filter", "name=^/" + name + "(-base)?$",
                                     "--format", "{{.ID}}"]).strip(), "Outstanding QA container")
         confirm(r, action)
@@ -515,6 +569,9 @@ def transition(r, action, task, data, files, now):
     if action == "approve":
         require(r["state"] == "awaiting_approval" and r["package"] == package(r),
                 "No pending approval")
+        if r["plan"].get("suites") or r["plan"].get("adapter"):
+            problems = suites.preflight(r["plan"], files)
+            require(not problems, "QA preflight: " + " | ".join(problems))
         confirm(r, action)
         r.update(approval=r["package"], state="active", index=1,
                  approval_type="local-terminal")
@@ -561,7 +618,7 @@ def transition(r, action, task, data, files, now):
         if tasks:
             invalidate(r, set(tasks) if r.pop("tasks_before_drift", False)
                        else downstream(tasks, [task]))
-            r["held"] = dict(tasks=tasks, changes=r["changes"], ac=r.get("plan", {}).get("ac", {}))
+            r["held"] = dict(tasks=tasks, extended=bool(r.get("plan",{}).get("suites")), changes=r["changes"], ac=r.get("plan", {}).get("ac", {}))
         for k in ("approval", "package", "plan", "context", "gate1", "plan_version"):
             r.pop(k, None)
         r.update(index=0, tasks={}, changes={}, cases=[], sharing=False, state="active")
@@ -628,12 +685,23 @@ def transition(r, action, task, data, files, now):
             and r["suite"] == digest(r["cases"]), "Stale candidate")
     if action == "qa":
         require("qa" not in r, "Already tested")
-        regions = {p: region for t in tasks.values() for p, region in t["regions"].items()}
-        actual = candidate(files, regions, r["changes"])
-        r["qa"] = sandbox.verify(r, actual, files)
+        regions, edits = scope.combine(tasks)
+        actual = scope.check(files, regions, r["changes"], edits)
+        runner = suites.execute if r["plan"].get("suites") else sandbox.verify
+        r["qa"] = runner(r, actual, files)
     else:
         require(task in tasks and action == "review" and r.get("qa", {}).get("verdict") == "PASS",
                 "Independent QA required")
+        if r["plan"]["review_policy"] == "session" and data.get("decision") == "accept":
+            assessment = data.get("assessment", {})
+            require(set(data) == {"decision","assessment"} and isinstance(assessment, dict)
+                    and assessment.get("receipt") == r["receipt"]
+                    and assessment.get("candidate") == r["candidate"]
+                    and assessment.get("decision") == "accept"
+                    and isinstance(assessment.get("findings"), str) and len(assessment["findings"].strip()) >= 12,
+                    "Read-only review assessment bound to candidate and receipt required")
+            r["assessment"] = assessment
+            data = dict(decision="accept")
         require(set(data) == {"decision"} and data["decision"] in ("accept", "reject"),
                 "Review decision required")
         ok = data["decision"] == "accept"
@@ -657,9 +725,12 @@ def transition(r, action, task, data, files, now):
 def documents(r, files):
     dump = lambda x: json.dumps(x, ensure_ascii=False, indent=2)
     docs = {"PHASE.md": "# Phase 1\n\n" + dump({
-        k: r[k] for k in ("title", "recovery", "baseline", "context", "gate1", "decisions", "frontier", "conflicts",
+        k: r[k] for k in ("title", "execution", "native", "drift", "recovery", "baseline", "context", "gate1", "decisions", "frontier", "conflicts",
                           "plan_version", "package", "approval", "plan") if k in r
     }) + "\n\n" + dump(sandbox.argv(r.get("plan", {}).get("kind"), r.get("plan", {}).get("adapter", "")))}
+    if r.get("plan",{}).get("suites"):
+        docs["RUNNERS.json"] = dump({s["id"]:dict(image=s["image"],argv=sandbox.argv(s["kind"],suites.adapter(s)))
+                                      for s in r["plan"]["suites"]})
     docs["TASKS.md"] = "# Tiến độ\n\n" + dump({
         k: {a: b for a, b in t.items() if a != "lease"} for k, t in r["tasks"].items()
     })
@@ -673,6 +744,8 @@ def documents(r, files):
             for line in difflib.unified_diff(files.get(p, (b"",))[0].decode().splitlines(True),
                                               value.splitlines(True), "before/"+p, "after/"+p)
         )
+    if "assessment" in r:
+        docs["SESSION_REVIEW.json"] = dump(r["assessment"])
     if "qa" in r:
         qa = r["qa"]
         lines = ["# Báo cáo kiểm chứng", r["id"], qa["verdict"],
@@ -742,6 +815,7 @@ class Factory(Engine):
                             and db.execute("SELECT 1 FROM factory_attempts WHERE project=? AND id=? AND version=?",
                                            (project, run, version)).fetchone(), "No interrupted runner")
                 require(r.get("factory") == 3 and r.get("protocol") == 6, "Legacy history read-only. Start a new plan")
+                require(r.get("execution") != "native", "Native session: managed actions disabled")
                 require(r["version"] == version, "Stale version")
                 require(r["state"] not in ("completed", "cancelled"), "Closed run")
                 require(action != "qa" or

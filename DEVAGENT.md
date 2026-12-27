@@ -64,6 +64,115 @@ Nếu QA bị ngắt, kiểm tra container trước khi người dùng chạy `d
 Chạy lại toàn bộ QA sau đối soát. Chỉ adapter Python mẫu hỗ trợ regression unittest phù hợp.
 Thiếu adapter, bằng chứng audit hoặc xác thực reviewer độc lập theo policy thì BLOCKED.
 
+### V3.4.1 · tiếp tục phiên đang dở
+
+Managed là mặc định. Chưa có Auto Execution. Cài từ checkout đã cập nhật theo hướng dẫn
+Standalone bên dưới. Không xóa state hoặc sửa SQLite. Trong từng root thực, xem ID và version mới nhất.
+
+~~~bash
+D="$HOME/.devagent/bin/devagent"
+"$D" --root /work/web status
+"$D" --root /work/web doctor --run WEB_ID
+"$D" --root /work/api gate-check API_ID
+~~~
+
+- `doctor --run` kiểm tra snapshot, mode, quyết định, gate, pairing và khả năng QA của
+  plan hiện có. `gate-check ID` không gọi Docker. `qa-check ID` kiểm tra image và audit,
+  chưa chạy testcase. Xem mảng blockers dù CLI đọc thành công.
+- `promote ID VERSION` chuyển phiên phân tích sang dev sau xác nhận, giữ ID, lịch sử,
+  nguồn gốc và quyết định. Nếu có hai phiên độc lập chưa triển khai, chỉ cần
+  `"$D" --root /work/web link WEB_ID WEB_VERSION /work/api API_ID API_VERSION`.
+  Lệnh này đồng thời chuyển cả hai sang dev và ghi hai version trong một transaction.
+  Cần baseline khớp, hai root riêng và câu trả lời trùng ID nhất quán. Không link lại cặp
+  đã có từ recover. Đọc status cả hai sau thay đổi. Không kế thừa quyền duyệt hoặc offload.
+- `revise ID VERSION` rút plan chưa triển khai để lập lại, kể cả khi đã approve nhưng
+  chưa claim. `refresh ID VERSION` cho phép đối soát drift trước khi code, hiển thị
+  danh sách thay đổi, kiểm lại trích dẫn quyết định, đặt baseline mới và yêu cầu Gate 1
+  lại. Nếu căn cứ trả lời đã thay đổi thì làm rõ conflict qua reopen. Không refresh để
+  bỏ qua thay đổi chưa hiểu. Plan của peer đã duyệt cần đối soát và duyệt lại khi hash đổi.
+- `submit ID --file /work/notes/request.json` dùng cùng envelope version/action/summary/data
+  như stdin. Có thể lặp --file theo thứ tự để ghép các đoạn byte của một JSON duy nhất.
+  Giới hạn 16 MiB tổng và 32.768 ký tự mỗi trường Text. Đặt JSON bên ngoài source, không
+  để bí mật trong payload. `plan-check ID --file /work/notes/draft.json` thử trên bản sao
+  với plan, envelope action plan, hoặc object có cả context và plan. Kiểm tra nháp
+  không thay version, không lưu gate. Cần submit context, plan và approve thực.
+- Impact yêu cầu bằng chứng ở các root và hàng xóm trực tiếp, rule/index và liên kết động.
+  Trong context, dependency gián tiếp có thể có trích dẫn hoặc mục indirect theo đường dẫn,
+  giá trị bắt đầu bằng `impact:` hay `unrelated:` kèm lý do ít nhất 12 ký tự. Dynamic edge
+  vẫn cần resolutions. Agent và người duyệt kiểm tra lại nghiệp vụ.
+- `regions` nhận [start,end] hoặc nhiều khoảng tăng dần không chồng lấn, ví dụ
+  `{"app/Order.php":[[10,12],[52,55]]}`. Task cùng file phải khai báo needs tất cả
+  task trước cùng file, giữ số dòng và nộp bản cộng dồn. Đổi call/flow trong vùng cần
+  duyệt trước có thể ghim **nguyên văn** thay thế theo dòng đầu, ví dụ
+  `"replacements":{"app/Order.php":{"10":"    runNew();\n"}}`. Đó là ngoại lệ hẹp
+  cho guard cấu trúc, vẫn kiểm ngoại vùng, EOL, format, invariant. Nếu diff mơ hồ thì dừng.
+
+#### Business AC và nhiều suite
+
+Khi có suites, AC mô tả nghiệp vụ tự nhiên. Mỗi AC thuộc đúng một task và có thể có
+nhiều TC, nhiều loại coverage. Những trường plan khác vẫn bắt buộc như mẫu cũ. Ví dụ
+một phần plan, thay image bằng ID Docker đã kiểm tra.
+
+~~~json
+{
+  "ac": {"AC-1":{"given":"Có đơn chờ","when":"Xử lý đơn","then":"Ghi nhận đúng một lần","coverage":["normal","regression"]}},
+  "new_tests":["tests/NewTest.php"],
+  "regression_files":["tests/OldTest.php"],
+  "suites":[{
+    "id":"backend","kind":"FUNC-ONLY","image":"sha256:<64 hex>",
+    "inputs":["app/Order.php","tests/OldTest.php","tests/NewTest.php"],
+    "tests":["tests/OldTest.php","tests/NewTest.php"],
+    "cases":[
+      {"id":"TC-1","ac":"AC-1","category":"normal","input":"tests/NewTest.php::testOnce","action":"phpunit","expected":"PASS"},
+      {"id":"TC-2","ac":"AC-1","category":"regression","input":"tests/OldTest.php::testKept","action":"phpunit","expected":"PASS"}
+    ]
+  }]
+}
+~~~
+
+Đưa file test mới vào discovery roots, inputs và task regions [1,0]. Khóa đặc tả TC
+trong plan, viết source mới và nộp đúng TC ở Phase 2. Không ghi đè regression cũ.
+Mỗi suite dùng một họ runner, mỗi file test thuộc một suite. Tổng hợp inputs từ tất cả
+suite. Giới hạn 64 MiB/20.000 input áp riêng từng suite. Với UI đặt kind tổng là
+UI-CHANGE. Các AC chung ở hai repo dùng cùng ID và cùng then nghiệp vụ, còn expected
+của TC có thể khác. Contracts JSON được so sánh theo cấu trúc. Văn bản thường phải khớp.
+Xem ví dụ đầy đủ tại tests/test_standalone_modes.py. Preflight kiểm tra image, method,
+cleanup và khả năng audit trước khi approve các plan suites, phpunit hoặc vue.
+Không gán N/A cho kiểm tra thật sự cần chạy. Nếu thiếu khả năng xác minh thì BLOCKED.
+
+Review policy local cần người dùng xác nhận qua terminal. Với session, cho phiên chỉ đọc
+xem bản diff và evidence. Người dùng chạy `review ID VERSION TASK accept --assessment /work/notes/review.json`.
+JSON phải có đúng receipt và candidate đang review, decision là accept và findings
+ít nhất 12 ký tự. File là lời xác nhận có ràng buộc phiên bản, không xác thực danh tính.
+Policy independent vẫn BLOCKED nếu cần xác thực độc lập. Không tự hạ policy.
+
+#### Native · chỉ khi người dùng chủ động chọn
+
+Native cho phép IDE sửa trực tiếp, không cấp approval Managed và không giữ quyền tự động
+điều phối Model Hub. Giữ nguyên các rule và cấu hình. Chỉ dùng trước khi triển khai,
+hết câu hỏi mở và baseline khớp. Mỗi root cần xác nhận riêng, không có atomic apply.
+Lệnh native cho xem phạm vi, lưu bản gốc của file được phép vào state cá nhân ngoài
+project, tối đa 16 MiB. Đừng đưa dữ liệu nhạy cảm vào phạm vi này.
+
+~~~json
+{"intent":"Sửa nhãn","preserve":"Giữ nguyên tính toán","regions":{"Panel.vue":[12,12]},"cases":{"TC-1":"Đã lưu"}}
+~~~
+
+~~~bash
+"$D" --root /work/web native WEB_ID VERSION --file /work/notes/scope.json
+"$D" --root /work/web native-check WEB_ID
+"$D" --root /work/web native-check WEB_ID --file /work/notes/evidence.json
+"$D" --root /work/web native-close WEB_ID NEW_VERSION --file /work/notes/evidence.json
+~~~
+
+IDE thực hiện code và test giữa native và native-check. File evidence tùy chọn có dạng
+`{"candidate":"<hash từ native-check>","cases":{"TC-1":{"argv":["runner"],"stdout":"...","exit":0,"actual":"Đã lưu"}}}`.
+native-check kiểm tra thay đổi **sau khi ghi**, chỉ đối chiếu file trong manifest,
+không giám sát index, Git, metadata, vùng loại hoặc lệnh IDE. Không ngăn được IDE ghi
+sai. Phải tự review diff. Không có bằng chứng thì NOT RUN, bằng chứng do IDE cung cấp
+chỉ là UNVERIFIED hoặc FAIL. native-close lưu NATIVE_REPORT.json, không tạo receipt
+hoặc quyền apply/stage, không tự rollback. Chưa hỗ trợ nhập thay đổi Native vào Managed.
+
 ### V3.4 · khôi phục ngữ cảnh, dự án lớn và hai repo
 
 Cài từ checkout đã áp dụng patch bằng `python3.12 scripts/ai_hub.py install --agent standalone`
@@ -126,6 +235,8 @@ D="$HOME/.devagent/bin/devagent"
 
 ### Adapter QA bổ sung
 
+V3.4.1 cần dựng lại image PHP và Vue từ script cùng phiên bản. PHP boot Laravel Application với DB SQLite RAM, cache array, QueueFake và MailFake, không nạp provider hay kernel của project. Vue dùng esbuild và compiler-sfc với module con đã duyệt, script thường hoặc setup, JS/TS và CSS. Không hỗ trợ plugin tùy ý, Sass hoặc cấu hình Mix của project.
+
 Chỉ dựng từ dependency đã rà soát, không có credential, trên Debian amd64 có Docker local.
 Không dùng container làm việc, .env, DB thật, script Composer/npm của project hay mount host.
 Dùng ID sha256 trả về làm image của plan. Chọn cleanup fixture-only nếu thực sự không có
@@ -148,7 +259,7 @@ bash tests/standalone_qa/ui-image.sh /offline/vue/node_modules
 - Vue 3.5.13, compiler-sfc và esbuild 0.25.5 trong thư mục dependency riêng, thêm Chromium
   và playwright-core như image UI cũ. UI-CHANGE, when `vue`, given là chuỗi JSON
   `{"component":"Counter.vue","click":["inc","inc"],"observe":"out"}`, then `2/2`.
-  SFC script setup JS tự chứa, import Vue, không style, plugin, Mix, router hoặc store.
+  SFC dùng input được duyệt. Không tự cài plugin, Mix, router hoặc store.
   Playwright click data-testid rồi đọc text và chụp cả hai viewport. Không chạy suite JS
   có sẵn bằng adapter này. Thiếu regression bắt buộc hay phụ thuộc ngoài fixture thì dừng.
   Không suy ra browser test đã bao phủ API. Xem fixture chạy thật trong tests/test_factory_large.py.
@@ -165,8 +276,8 @@ bash tests/standalone_qa/ui-image.sh /offline/vue/node_modules
    Quick cũng qua cả hai cổng. Không nhận run --background hay sandbox kiểu cũ.
 2. Claim đúng task, nộp nội dung file và TC từng AC qua submit. Không tự format, sửa legacy
    hoặc tự ý đổi kiến trúc. `devagent dashboard ID` hiển thị đường dẫn báo cáo và version.
-   Trạng thái trong SQLite, bản xuất dưới ~/.devagent/reports. Mỗi file có một vùng liên tiếp.
-   Không hỗ trợ tự xóa, đổi tên, đổi mode hay liên kết. Payload QA tối đa 20.000 file và 64 MiB,
+   Trạng thái trong SQLite, bản xuất dưới ~/.devagent/reports. Có thể duyệt nhiều vùng riêng trong cùng file.
+   Không hỗ trợ tự xóa, đổi tên, đổi mode hay liên kết. Payload mỗi suite tối đa 20.000 file và 64 MiB,
    bỏ qua đường dẫn ẩn, vendor, node_modules, venv và tên nhạy cảm theo hub/snapshot.py.
    Kiểm danh sách inputs để không chuyển bí mật vào Docker. Không dùng hash để suy ra đúng nghiệp vụ.
 3. Chạy `devagent qa ID VERSION`. Đọc QA_REPORT.md, stdout.log, thay đổi và ảnh nếu có.

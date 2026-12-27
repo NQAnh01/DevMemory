@@ -129,7 +129,10 @@ def snapshot(root):
                 files.skipped["private/runtime"] += 1
                 continue
             path = prefix + part
-            permitted(path)
+            try:
+                permitted(path)
+            except ValueError as error:
+                raise ValueError(f"Unsafe snapshot path {path!r}: {error}. Review manually; no automatic exclusion") from None
             info = os.stat(part, dir_fd=fd, follow_symlinks=False)
             folder = stat.S_ISDIR(info.st_mode)
             require(folder or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
@@ -206,7 +209,7 @@ def guard_behavior(path, prior, replacement):
         require(structure(prior) == structure(replacement), "Control structure change")
 
 
-def candidate(files, regions, changes):
+def candidate(files, regions, changes, edits=None):
     """Only construct approved replacements. Never apply them on the host."""
     require(isinstance(changes, dict) and changes and changes.keys() <= regions.keys(),
             "Outside approved scope")
@@ -267,7 +270,11 @@ def candidate(files, regions, changes):
                     pattern = r"(?m)^\s*(?:let |const |var )?" + re.escape(name) + r"\s*=(?!=).*"
                     require(re.findall(pattern, prior) == re.findall(pattern, replacement),
                             "Assignment feeds a protected legacy statement")
-        guard_behavior(path, prior, replacement)
+        exact = (edits or {}).get(path, {}).get(str(start))
+        if exact is None:
+            guard_behavior(path, prior, replacement)
+        else:
+            require(exact == replacement, "Different from approved replacement")
         result[path] = value.encode(), mode
     return result
 

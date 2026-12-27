@@ -139,6 +139,7 @@ class Hub:
         with self.db() as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS models(id TEXT PRIMARY KEY, body TEXT, stored INTEGER, until INTEGER DEFAULT 0, probe TEXT);
+            CREATE TABLE IF NOT EXISTS quota(mid TEXT PRIMARY KEY, measured INTEGER, requests INTEGER, tokens INTEGER);
             CREATE TABLE IF NOT EXISTS policies(project TEXT PRIMARY KEY, body TEXT);
             CREATE TABLE IF NOT EXISTS calls(project TEXT, run TEXT, task TEXT, role TEXT, mid TEXT, model TEXT, at INTEGER, status TEXT, sent INTEGER, received INTEGER, cost REAL, ms INTEGER);
             CREATE INDEX IF NOT EXISTS by_time ON calls(at);
@@ -177,6 +178,9 @@ class Hub:
                     (self.project,),
                 )
             ]
+            for item in db.execute("SELECT * FROM quota"):
+                if item["mid"] in models:
+                    models[item["mid"]]["quota"] = dict(item)
             return dict(
                 models=models,
                 policy=policy,
@@ -237,6 +241,7 @@ class Hub:
             mid = data.get("id", "")
             old = db.execute("SELECT * FROM models WHERE id=?", (mid,)).fetchone()
             require(not mid or old, "Unknown model")
+            db.execute("DELETE FROM quota WHERE mid=?", (mid,))
             if op == "delete":
                 require(old, "Unknown model")
                 require(

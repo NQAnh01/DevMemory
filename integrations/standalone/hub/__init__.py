@@ -26,7 +26,7 @@ def register(commands):
         c.add_argument("--free-only", action="store_true")
 
 
-def worker(hub, engine, args):
+def worker(hub, engine, args, body=None):
     state = engine.read(hub.project, args.run)
     require(state["state"] == "active", "Inactive run")
     coding = args.role in CODERS
@@ -41,6 +41,8 @@ def worker(hub, engine, args):
             "Fixed role cannot be overridden",
         )
     reasons = difficulty(state, args.task) if coding else []
+    if coding and getattr(args, "linked", False):
+        reasons.append("linked imports")
     hard = bool(reasons) if args.difficulty == "auto" else args.difficulty == "hard"
     options = hub.route(args.role, hard, args.model, args.free_only)
     report = dict(
@@ -68,7 +70,8 @@ def worker(hub, engine, args):
         if policy["enabled"] and any(pair) and (args.model or pair[int(hard)]):
             raise ValueError("Chosen tier blocked by pricing policy")
         return dict(native=True, reason="No authorized model")
-    body = json.loads(sys.stdin.read(70000))
+    if body is None:
+        body = json.loads(sys.stdin.read(70000))
     require(
         isinstance(body, dict)
         and isinstance(body.get("brief"), str)
@@ -128,7 +131,11 @@ def worker(hub, engine, args):
             json.dumps(
                 {k: t[k] for k in ("paths", "goal", "criteria")}, ensure_ascii=False
             )
-            + "\nPropose a unified diff confined to the listed paths.\n"
+            + (
+                '\nReturn only JSON with complete replacement text for each changed file: {"files":{"path":"text"}}.\n'
+                if args.action == "sandbox"
+                else "\nPropose a unified diff confined to the listed paths.\n"
+            )
             + brief
         )
     errors = []

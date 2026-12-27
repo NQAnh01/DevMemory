@@ -167,6 +167,7 @@ def test_local_provider_and_web(hub, tmp_path, monkeypatch):
         def do_POST(self):
             assert self.headers["Authorization"] == "Bearer testkey"
             self.send_response(200)
+            self.send_header("x-ratelimit-remaining-tokens", "125")
             self.end_headers()
             self.wfile.write(
                 json.dumps(
@@ -187,6 +188,7 @@ def test_local_provider_and_web(hub, tmp_path, monkeypatch):
         assert gateway.discover(hub, mid) == ["free"]
         m = hub.state()["models"][mid]
         assert gateway.invoke(hub, mid, m, "probe", "ping")["answer"] == "Chat + JSON"
+        assert hub.state()["models"][mid]["quota"]["tokens"] == 125
         with pytest.raises(ValueError, match="RPM"):
             gateway.invoke(hub, mid, m, "probe", "ping")
         fake.shutdown()

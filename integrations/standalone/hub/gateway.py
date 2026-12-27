@@ -17,6 +17,14 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def remaining(headers):
+    def read(key):
+        v = headers.get("x-ratelimit-remaining-" + key, "").strip()
+        return int(v) if v.isascii() and v.isdigit() and len(v) < 17 else None
+
+    return read("requests"), read("tokens")
+
+
 def request(mid, m, path, payload=None):
     key = vault(mid) if m["stored"] else os.environ.get(m["env"], "")
     require(key or not (m["env"] or m["stored"]), "Missing API credential")
@@ -30,6 +38,7 @@ def request(mid, m, path, payload=None):
         data=json.dumps(payload).encode() if payload else None,
     )
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=60) as res:
+        m["_remaining"] = remaining(res.headers)
         body = json.loads(res.read(2_000_000))
     return body.get("data", body)
 
@@ -87,6 +96,7 @@ def reserve(hub, mid, m, role, run, task, payload):
 
 
 def invoke(hub, mid, m, role, prompt, run="", task=""):
+    m = dict(m)
     probe = role == "probe"
     payload = dict(
         model=m["model"],
@@ -164,6 +174,7 @@ def invoke(hub, mid, m, role, prompt, run="", task=""):
             confidence=confidence,
         )
     except HTTPError as exc:
+        m["_remaining"] = remaining(exc.headers or {})
         status = f"HTTP {exc.code}"
         if exc.code == 429:
             retry = exc.headers.get("Retry-After", "")
@@ -174,6 +185,11 @@ def invoke(hub, mid, m, role, prompt, run="", task=""):
         status = "Network or response error"
     finally:
         with hub.db() as db:
+            if "_remaining" in m:
+                db.execute(
+                    "INSERT OR REPLACE INTO quota VALUES(?,?,?,?)",
+                    (mid, int(time.time()), *m["_remaining"]),
+                )
             db.execute(
                 "UPDATE calls SET status=?,sent=?,received=?,cost=?,ms=? WHERE rowid=?",
                 (

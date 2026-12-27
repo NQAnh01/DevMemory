@@ -515,7 +515,7 @@
       $("daily").value = policy.daily;
       table(
         "models",
-        ["Provider", "Model", "Giá", "Kiểm tra", "Thao tác"],
+        ["Provider", "Model", "Giá", "Kiểm tra", "Quota API còn lại", "Thao tác"],
         entries.map(([id, m]) => {
           const actions = document.createElement("div");
           actions.append(
@@ -542,6 +542,9 @@
             m.model,
             m.free ? "Free" : "Paid",
             m.until > Date.now() / 1000 ? "Chờ quota" : m.probe,
+            m.quota && (m.quota.requests != null || m.quota.tokens != null)
+              ? (m.quota.requests ?? "?")+" req · "+(m.quota.tokens ?? "?")+" tok · "+new Date(m.quota.measured*1000).toLocaleString()
+              : "Chưa có dữ liệu",
             actions,
           ];
         }),

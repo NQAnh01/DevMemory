@@ -123,6 +123,8 @@ def items(agent):
     if agent == "standalone":
         for folder in (GEMINI / "antigravity" / "global_workflows", GEMINI / "config" / "workflows"):
             yield BUNDLE / "dev.md", folder / "dev.md"
+            for alias in sorted((BUNDLE / "aliases").glob("dev-*.md")):
+                yield alias, folder / alias.name
         yield BUNDLE / "devagent", LOCAL / "bin" / "devagent"
         yield BUNDLE / "run.py", LOCAL / "runtime" / "run.py"
         yield BUNDLE / "hub", LOCAL / "runtime" / "hub"

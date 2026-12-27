@@ -118,9 +118,11 @@ def execute(engine, project, args):
         return engine.read(project, run, command == "history", request=vars(args))
     if command == "usage":
         from hub.core import Hub
+        from hub.exchange import usage
 
         return dict(
             **engine.usage(project, run),
+            host_imported=usage(engine, project, run),
             model_api=Hub(engine.path.parent.parent, project).summary(run),
         )
     actor = "local-agent"
@@ -193,6 +195,12 @@ def main():
     from hub import register
 
     register(commands)
+    from hub import exchange, sandbox
+
+    sandbox.register(commands)
+    exchange.register(commands)
+    commands.add_parser("menu")
+    commands.add_parser("impact").add_argument("path", nargs="?")
     start = commands.add_parser("start")
     start.add_argument("mode")
     start.add_argument("title")
@@ -214,6 +222,18 @@ def main():
     engine = Engine(root)
     folder = project_root()
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
+    if args.command in ("notes", "import-usage"):
+        return print(
+            json.dumps(exchange.exchange(engine, project, args), ensure_ascii=False)
+        )
+    if args.command in ("sandbox", "run"):
+        return print(json.dumps(sandbox.execute(root, engine, project, folder, args)))
+    if args.command in ("menu", "impact"):
+        from hub.navigation import impact, menu
+
+        if args.command == "menu":
+            return print(menu(engine, project, folder, git_label()))
+        return print(json.dumps(impact(folder, args.path), ensure_ascii=False))
     if args.command == "hub":
         from hub import dispatch
 
@@ -234,5 +254,11 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         pass
-    except (ValueError, OSError, sqlite3.Error, EOFError) as exc:
+    except (
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        EOFError,
+        subprocess.SubprocessError,
+    ) as exc:
         sys.exit(str(exc) or "Cancelled")

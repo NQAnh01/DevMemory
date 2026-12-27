@@ -39,6 +39,59 @@ Gõ `/dev status` hoặc `/dev dashboard` để xem bảng của phiên có sự
 
 Dùng `dashboard ID --watch` để cố định phiên. Nhấn Ctrl+C chỉ dừng theo dõi. Bảng kiểm tra mỗi giây, không ghi thêm sự kiện hoặc token usage. Branch là nhánh hiện tại. Mode là luồng thực tế sau khi tự chọn. Progress tính theo số bước đã hoàn tất. Workers đếm task có lease còn hạn, không xác nhận số tiến trình AI. Running là trạng thái đã lưu, không phải tín hiệu IDE còn kết nối.
 
+### Menu và lệnh gợi ý
+
+Các ví dụ viết tắt `devagent` tương ứng với `~/.devagent/bin/devagent`.
+
+Gõ `/dev` hoặc `/dev-help` trong chat mới. Workflow yêu cầu IDE chạy `~/.devagent/bin/devagent menu` và hiển thị nguyên văn 20 lựa chọn, gợi ý review nếu Git có thay đổi hoặc tiếp tục phiên đang mở. Menu không tự tạo phiên. Trả lời bằng số kèm yêu cầu trong cùng cuộc trò chuyện. Trình cài cũng đăng ký các workflow có tiền tố `/dev-` trong hai thư mục global, gồm `/dev-auto`, `/dev-analyze`, `/dev-test`, `/dev-impact` và `/dev-sandbox`. Dropdown phụ thuộc phiên bản IDE và quyền đọc file của IDE. Nếu không thấy menu, kiểm tra trực tiếp bằng CLI.
+
+### Code và chạy test cách ly
+
+Cần Git sạch có commit, Docker daemon khả dụng và image Linux đáng tin cậy có /bin/sh, tar và sẵn dependencies của project. Cài image một lần trước khi dùng. Ví dụ Python chỉ dùng thư viện chuẩn:
+
+```sh
+docker pull python:3.12-slim
+~/.devagent/bin/devagent menu
+```
+
+Trong chat thử `/dev-sandbox Sửa hàm cộng trong calc.py. Chạy python -m unittest discover -s tests bằng python:3.12-slim. Dùng Native IDE.` Thay tên file và lệnh test cho đúng dự án. Không gửi lệnh test do model tự nghĩ ra nếu chưa kiểm tra. Chọn một bộ test đáng tin cậy ngoài phạm vi chỉnh sửa.
+
+Trong bước execute, IDE dùng CLI sau khi claim. Ví dụ giao một task cho coding worker đã cấu hình trong Model Hub:
+
+```sh
+~/.devagent/bin/devagent sandbox RUN_ID --task T1 --file calc.py \\
+  --image python:3.12-slim --test python -m unittest discover -s tests <<'JSON'
+{"lease":"LEASE_FROM_CLAIM"}
+JSON
+```
+
+Thêm `--native` trước `--test` để IDE tự viết nội dung, gửi qua stdin dạng `{"lease":"…","files":{"calc.py":"def add(x,y): return x+y\\n"}}`. Cách này không gọi API ngoài. Worker remote nhận toàn bộ nội dung file được chỉ định, kế hoạch, mục tiêu và tiêu chí. Chỉ dùng khi được phép gửi các dữ liệu này. Mỗi `--file` là một file văn bản kết thúc bằng xuống dòng, có thể thêm mới, không xóa hoặc đổi tên. Tổng context của các file dưới 40.000 ký tự. Không truyền key qua tham số, lệnh hoặc brief.
+
+Worker tạo bản sửa trong bộ nhớ và chép bản Git đã sửa vào tmpfs của container mới. Không gắn thư mục host, không cấp quyền root, không có mạng, tối đa 1 CPU, 512 MiB RAM và 128 tiến trình. Giới hạn snapshot Git 128 MiB, log 2 MB/lượt và thời gian mặc định 120 giây/lượt. Bỏ qua symlink, submodule, file bị loại khỏi git archive và một số tên file nhạy cảm. Không có cơ chế quét bí mật nào bảo đảm tuyệt đối. Docker dùng chung kernel với host. Chỉ dùng image đáng tin cậy. Không tự chạy test trên host nếu thiếu Docker.
+
+Khi test lỗi, coding worker có thể thử lại tối đa 2 lần với model khó đã gán nếu dùng auto. Không gửi log test tự động cho API. Native chỉ chạy một lần cho mỗi đề xuất. `sandbox` kiểm tra lease và trả về patch riêng, không đóng task, không thay đổi checkout. IDE cần review, áp dụng đúng scope nếu được phép và hoàn thành các bước evidence như bình thường. Chi tiết trong [hướng dẫn worker](skills/dev/references/isolation.md).
+
+### Chạy không cần IDE
+
+Cấu hình Hybrid trong dự án, gán model API cho Analyst, Planner, Reviewer và Developer. Không cần mở UI liên tục. Ví dụ với một task rủi ro thấp:
+
+```sh
+~/.devagent/bin/devagent run "Sửa phép cộng" --mode dev \\
+  --file calc.py --image python:3.12-slim \\
+  --test python -m unittest discover -s tests
+```
+
+`--mode quick` là mặc định. `--mode dev` đi qua 9 bước, dùng đồ thị import và hỏi tại terminal nếu cần. Mỗi lượt giải quyết một task đã xác định phạm vi. Task rủi ro hoặc không rõ cần chuyển sang guided. Đặt mọi tùy chọn trước `--test`, lặp `--file` để thêm file. Dùng `--free-only` để tránh model được khai trả phí. Cần kiểm tra giá với nhà cung cấp. Xem trạng thái bằng `dashboard --watch` trong terminal khác.
+
+Sau khi review API chấp nhận và container mới kiểm tra lại, completed xác nhận patch đã qua lệnh kiểm tra trong sandbox. Không đồng nghĩa với đã merge, đã deploy hay người khác đã duyệt. Kiểm tra nội dung và log tại `~/.devagent/job-*/`, đối chiếu base với HEAD. Chỉ áp dụng patch đã review bằng `git apply --check /path/to/changes.patch` rồi `git apply /path/to/changes.patch`.
+
+### Phụ thuộc, quota, usage và đồng bộ
+
+- `devagent impact` xuất đồ thị tĩnh từ các file Git quản lý. `devagent impact app/workflow/engine.py` liệt kê import trực tiếp và file phụ thuộc bắc cầu. Hỗ trợ AST Python và import tương đối phổ biến JS/TS/JSX/TSX/Vue. Có thể bỏ sót alias, import động hoặc file lớn. Xem trường skipped. Không kết luận không có ảnh hưởng chỉ vì đồ thị trống.
+- Tab Provider hiển thị snapshot quota gần nhất nếu API trả header X-RateLimit-Remaining-Requests hoặc X-RateLimit-Remaining-Tokens. Đây là hạn mức theo cửa sổ của provider, không phải số dư thanh toán.
+- `devagent import-usage ID usage.json` nhập số liệu có sẵn từ IDE đã quy đổi sang mảng JSON, ví dụ `[{"run":"ID","event":"unique-1","phase":"analyze","input_tokens":100,"output_tokens":20}]`. Dùng số thực từ báo cáo gốc, mỗi sự kiện một lần, ID sự kiện duy nhất trong dự án. `devagent usage ID` tách host_imported, model_api và token JSON. Không thể tự xác định mức dùng Gemini Pro nếu IDE không cung cấp.
+- Để chia sẻ ghi chú giữa hai máy, chạy `devagent notes add "Quy ước đã kiểm tra"` rồi `devagent notes sync ~/Shared/DevAgent/project-A`. Trên máy kia vào đúng project và chạy sync với thư mục tương ứng do bạn đồng bộ qua ổ chia sẻ. `devagent notes list` đọc ghi chú. Chọn thư mục riêng cho từng project, chỉ dùng vị trí tin cậy. Đồng bộ hai chiều dạng thêm mới, ghi chú dạng văn bản rõ, không chia sẻ khóa, SQLite, lịch sử, lease hay tự động thực thi nội dung. Không đồng bộ xóa.
+
 ## Model Hub và Jev
 
 Cài lại Standalone sau khi cập nhật branch. Mở terminal trong **dự án đích** và chạy:
@@ -67,10 +120,10 @@ Mở URL riêng được in trong terminal. UI chỉ lắng nghe trên 127.0.0.1
 ### Cách chọn model code
 
 - CLI chỉ gọi Jev khi Hybrid được bật, có hai model code khác nhau, đã nhận task với lease hợp lệ và không chỉ định thủ công. Jev nhận mục tiêu, tiêu chí, số đường dẫn, rủi ro và dấu hiệu phụ thuộc. Jev không nhận brief chứa code hay danh sách tên file. Giữ mục tiêu và tiêu chí không chứa bí mật.
-- Jev trả về easy hoặc hard. Khi độ tin cậy dưới 70%, không có Jev hoặc API quyết định lỗi, CLI dùng quy tắc cục bộ. Nhiều đường dẫn, quan hệ phụ thuộc hai chiều trong kế hoạch, hơn ba tiêu chí, yêu cầu review độc lập, rủi ro cao hoặc sửa lại được coi là khó. Jev không hạ mức với task rủi ro hoặc sửa lại. Đây là ước lượng từ kế hoạch và thông tin đầu vào, chưa có phân tích đồ thị import toàn repo.
+- Jev trả về easy hoặc hard. Khi độ tin cậy dưới 70%, không có Jev hoặc API quyết định lỗi, CLI dùng quy tắc cục bộ. Nhiều đường dẫn, quan hệ phụ thuộc hai chiều trong kế hoạch, hơn ba tiêu chí, yêu cầu review độc lập, rủi ro cao hoặc sửa lại được coi là khó. Jev không hạ mức với task rủi ro hoặc sửa lại. Đây là ước lượng từ kế hoạch và thông tin đầu vào, worker sandbox bổ sung tín hiệu liên kết import trực tiếp giữa các file được chọn.
 - Khi code dễ, ưu tiên model đã đánh dấu miễn phí. Chỉ chuyển sang lựa chọn dự phòng khi chạm giới hạn RPM, HTTP 429 hoặc đang chờ quota. Vai trò cố định dừng nếu lỗi. Nếu không muốn dùng model trả phí, để ngân sách bằng 0 hoặc yêu cầu `/dev --free-only`. Tùy chọn này bỏ qua Jev. Tiền dự phòng tính từ độ dài yêu cầu, giới hạn đầu ra và đơn giá nhập tay, sau đó đối soát theo usage nếu có. Hạn mức cục bộ không bảo đảm trần hóa đơn của nhà cung cấp.
 - `hub route developer --run ID --task T1` xem trước mà không gọi mạng. Nếu có `jev_pending`, quyết định thực hiện khi chạy `hub work`. Với code có thể chỉ định `--difficulty easy`, `--difficulty hard` hoặc `--model REGISTRY_ID` lấy từ `hub status`. CLI chỉ chấp nhận model đã gán cho vai trò. Xem [giao thức cho IDE](skills/dev/references/model-hub.md).
-- Worker chỉ gửi brief được cung cấp và thông tin task cần thiết. Kết quả là đề xuất, không tự chạy lệnh hoặc ghi file. IDE chịu trách nhiệm kiểm tra, áp dụng thay đổi, chạy test và báo cáo. Bộ lọc bí mật không nhận diện mọi loại dữ liệu. Chỉ bật Hybrid khi chính sách dự án cho phép chia sẻ với các provider đã chọn. Native là mặc định.
+- Lệnh hub work chỉ gửi brief được cung cấp và thông tin task cần thiết. Kết quả là đề xuất, không tự chạy lệnh hoặc ghi file. IDE chịu trách nhiệm kiểm tra, áp dụng thay đổi, chạy test và báo cáo. Bộ lọc bí mật không nhận diện mọi loại dữ liệu. Chỉ bật Hybrid khi chính sách dự án cho phép chia sẻ với các provider đã chọn. Native là mặc định.
 
 ## Cài đặt qua DevMemory Server và MCP
 

@@ -11,27 +11,18 @@ def test_local_workflow(tmp_path):
     home = tmp_path / "user home"
     project = tmp_path / "repo"
     project.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "--allow-empty",
-            "-qm",
-            "base",
-        ],
-        cwd=project,
-        check=True,
-    )
     nested = project / "src"
     nested.mkdir()
     other = tmp_path / "other"
     other.mkdir()
-    env = dict(os.environ, HOME=str(home), PYTHONPATH=str(other))
+    trap = tmp_path / "git"
+    trap.write_text("#!/bin/sh\ntouch " + str(tmp_path / "called") + "\nexit 99\n")
+    trap.chmod(0o755)
+    env = dict(os.environ, HOME=str(home), PYTHONPATH=str(other),
+               PATH=str(tmp_path) + ":" + os.environ["PATH"])
+    original = "def add(x,y): return x-y\nlegacy = 42\n"
+    (project / "calc.py").write_text(original)
+    (project / "calc.py").chmod(0o644)
     (other / "yaml.py").write_text("raise RuntimeError('project import')")
     # Exercise the real installer and CLI offline using the test interpreter.
     local = home / ".devagent"
@@ -90,11 +81,12 @@ def test_local_workflow(tmp_path):
         )
 
     assert "No runs" in board()
+    call("start", "verify", "cannot self certify", error="Use qa")
     r = call("start", "dev", "new feature")
     rid = r["id"]
     assert call("status", cwd=other) == {"runs": []}
     call("status", rid, cwd=other, error="Unknown run")
-    assert call("status", rid, cwd=nested)["id"] == rid
+    assert call("--root", str(project), "status", rid, cwd=nested)["id"] == rid
 
     def send(action="advance", task="", error=None, **data):
         nonlocal r
@@ -116,87 +108,152 @@ def test_local_workflow(tmp_path):
     send("pause")
     assert "Paused" in board(rid)
     send("resume")
-    for phase in ("context", "explore", "analyze", "clarify", "impact"):
-        if phase == "analyze":
-            output = board(cwd=nested)
-            assert rid in output and "🔄 [3/9] Analyze" in output and "22%" in output
-            assert "No runs" in board(cwd=other)
-        assert r["step"] == phase
-        send()
-    send(
-        tasks=[dict(id="A", goal="feature", paths=["src"], criteria=["works"])],
-        risk="low",
-    )
-    send("claim", "A")
-    assert "Workers    1/2" in board()
-    lease = r["tasks"]["A"]["lease"]
-    (nested / "a.py").write_text("def add(a,b): return a+b\nassert add(2,3)==5\n")
-
-    def verify():
-        result = json.loads(
-            subprocess.check_output(
-                [
-                    sys.executable,
-                    "-I",
-                    local / "skills/dev/devagent.py",
-                    "check",
-                    "--scope",
-                    "src",
-                    "--",
-                    sys.executable,
-                    "src/a.py",
-                ],
-                cwd=project,
-                env=env,
-            )
-        )
-        return dict(
-            revision=result["revision"],
-            command="python src/a.py",
-            files=result["files"],
-            results=["addition passed"],
-            outcome=result["outcome"],
-        )
-
-    proof = verify()
-    send("submit", "A", lease=lease, evidence=proof)
-    send("review", "A", revision=proof["revision"], decision="accept")
-    send(**verify())
-    send(revision=proof["revision"])
-    assert r["state"] == "completed"
-    assert "100%" in board() and "Completed" in board()
-    assert call("history", rid)["events"][0][0] == r["version"]
-    assert call("usage", rid)["total"] > 0
-    r = call("start", "guided", "manual")
-    rid = r["id"]
-    for _ in range(5):
-        send()
-    send(
-        tasks=[dict(id="A", goal="feature", paths=["src"], criteria=["works"])],
-        risk="migration",
-    )
-    assert r["state"] == "awaiting_approval"
+    assert "Discovery" in board()
+    assert call("impact", "calc.py")["imports"] == []
+    assert call("hub", "config")["enabled"] is False
+    assert "Standalone" in subprocess.check_output([local / "bin/devagent", "menu"],
+                                                   cwd=project, env=env, text=True)
+    for args in (["settings"], ["run", "--background"], ["update"]):
+        p = subprocess.run([local / "bin/devagent", *args], input="0\n", text=True,
+                           capture_output=True, cwd=project, env=env)
+        assert (p.returncode == 0) == (args == ["settings"])
+    send("claim", "A", error="Phase 1")
+    fact = dict(file="calc.py", line=1, finding="subtracts", quote=original.splitlines()[0])
+    q = dict(id="D1", topic="operation", question="operation?", options=["sum", "product"],
+             recommendation="sum", source=fact, depends=[])
+    send("frontier", questions=[q])
+    send("plan", error="Invalid phase")
+    send("decision", D1="sum")
+    send("frontier", questions=[q], error="Repeated")
+    send("frontier", questions=[dict(q, id="D2", question="which calculation?", depends=["D1"])],
+         error="Repeated")
+    context = dict(citations={k:[0] for k in ("callers","contracts","rules","legacy","contradictions","rationale")}, roots=["calc.py"], facts=[fact], decisions=["D1"], callers="fixture only",
+                   rules="no format", contracts="integer", legacy="keep constant", resolutions={},
+                   contradictions="D1 resolved", unknowns=[], rationale="all callers checked")
+    context["facts"].append(dict(file="calc.py",line=2,quote="legacy = 42",finding="constant"))
+    context["citations"]["legacy"] = [1]
+    send("context", **dict(context, facts=[dict(fact, quote="wrong")]), error="quote")
+    plan = dict(cleanup="fixture-only", invariants={"AC-2": dict(
+                    file="calc.py", line=2, quote="legacy = 42", finding="constant preserved")}, intent="sum", rules="no formatting", flow="call add", impact="calc",
+                dependencies="none", contracts="int", reuse="add", risks="wrong sign",
+                non_goals="UI", preserve="legacy", allowed_behavior="add only",
+                facts=[fact], unknowns=[], kind="FUNC-ONLY", risk="low",
+                image=os.getenv("DEVAGENT_QA_IMAGE", "sha256:" + "0"*64),
+                waivers=dict(negative="integers only", boundary="no bounds", retry="pure function"),
+                regression_files=[], review_policy="local",
+                audit_na={k:"isolated arithmetic only" for k in ("API_CONTRACT_STATUS",
+                    "SECURITY_L1_STATUS", "SAST_STATUS", "OFFLOAD_VERIFY_STATUS")},
+                prohibited="legacy", validation="add via QA", inputs=["calc.py"], ac={"AC-1": dict(given="[2,3]", when="add",
+                                                    then="5", coverage=["normal"]),
+                    "AC-2": dict(given="constant", when="legacy", then="42", coverage=["regression"])},
+                tasks=[dict(id="A", goal="add", needs=[], regions={"calc.py": [1, 1]},
+                            criteria=["AC-1", "AC-2"])])
+    send("plan", **dict(plan, unknowns=["contract"]), error="Open frontier")
+    send("plan", **plan, error="Gate 1")
+    send("context", **context)
+    send("plan", **plan)
     assert "Awaiting approval" in board()
     send("approve", error="Invalid action")
+    send("resume", error="pending gates")
     call("approve", rid, str(r["version"]), error="Manual terminal")
-    import pty
+    call("approve", rid, "1", error="Stale version")
 
-    master, slave = pty.openpty()
-    try:
-        os.write(master, b"approve\n")
-        approved = subprocess.run(
-            [local / "bin/devagent", "approve", rid, str(r["version"])],
-            cwd=project,
-            env=env,
-            stdin=slave,
-            capture_output=True,
-            timeout=10,
-        )
-        assert approved.returncode == 0, approved.stderr
-    finally:
-        os.close(master)
-        os.close(slave)
-    assert call("status", rid)["state"] == "active"
+    def manual(command, token, *rest):
+        import pty
+        master, slave = pty.openpty()
+        try:
+            os.write(master, (command + " " + token + "\n").encode())
+            prefix = ["local"] if command in ("apply", "stage") else []
+            p = subprocess.run([local / "bin/devagent", *prefix, command, rid, str(r["version"]), *rest],
+                               cwd=project, env=env, stdin=slave, capture_output=True, timeout=20)
+            assert p.returncode == 0, p.stderr
+        finally:
+            os.close(master)
+            os.close(slave)
+        return call("status", rid)
+
+    r = manual("approve", r["package"])
+    send("claim", "A")
+    assert "Workers    1/1" in board()
+    lease = r["tasks"]["A"]["lease"]
+    cases = [dict(id="TC-1", ac="AC-1", category="normal", input="[2,3]",
+                  action="add", expected="5"),
+             dict(id="TC-2", ac="AC-2", category="regression", input="constant",
+                  action="legacy", expected="42")]
+    for change in ({"input":"[4,1]"}, {"action":"subtract"}, {"expected":"6"}):
+        send("submit", "A", error="coverage", lease=lease,
+             cases=[dict(cases[0], **change), cases[1]],
+             files={"calc.py": original.replace("x-y", "x+y")})
+    send("submit", "A", error="region", lease=lease, cases=cases,
+         files={"calc.py": "def add(x,y): return x+y # legacy = 42\n"})
+    for bad in ("def add(x,y): return x+y\nlegacy = 43\n", original.replace("x-y", "x - y")):
+        send("submit", "A", error="edit" if "x - y" in bad else "region",
+             lease=lease, cases=cases, files={"calc.py": bad})
+    send("submit", "A", error="coverage", lease=lease, cases=[],
+         files={"calc.py": original.replace("x-y", "x+y")})
+    send("submit", "A", lease=lease, cases=cases, files={"calc.py": original.replace("x-y", "x*y")})
+    assert "qa" not in r and r["index"] == 2
+    send("review", error="Invalid action")
+    if os.getenv("DEVAGENT_QA_IMAGE"):
+        # Kill only the disposable installed CLI after Docker returns and before DB completion.
+        driver = local / "runtime/hub/sandbox.py"
+        original_driver = driver.read_bytes()
+        try:
+            driver.write_bytes(original_driver + b"""
+_original_verify = verify
+def verify(*args):
+    report = _original_verify(*args)
+    assert report["verdict"] == "FAIL", report
+    os.kill(os.getpid(), 9)
+""")
+            killed = subprocess.run([local / "bin/devagent", "qa", rid, str(r["version"])],
+                                    env=env, cwd=project, capture_output=True, timeout=60)
+            assert killed.returncode == -9, killed.stderr
+        finally:
+            driver.write_bytes(original_driver)
+        call("qa", rid, str(r["version"]), error="interrupted QA")
+        r = manual("reconcile", r["candidate"])
+    r = call("qa", rid, str(r["version"]))
+    assert r["state"] == "blocked"
+    if os.getenv("DEVAGENT_QA_IMAGE"):
+        assert r["qa"]["verdict"] == "FAIL", r["qa"]
+        r = manual("repair", r["candidate"], "A")
+        send("claim", "A")
+        send("submit", "A", lease=r["tasks"]["A"]["lease"], cases=cases,
+             files={"calc.py": original.replace("x-y", "x+y")})
+        r = call("qa", rid, str(r["version"]))
+        assert r["qa"]["verdict"] == "PASS" and r["state"] == "active"
+        r = manual("review", r["receipt"], "A", "accept")
+        assert "100%" in board() and "Completed" in board()
+        assert "APPROVED" in (Path(r["reports"]) / "QA_REPORT.md").read_text()
+    assert call("history", rid)["events"][0][0] == r["version"]
+    assert call("usage", rid)["total"] > 0
+    assert (project / "calc.py").read_text() == original
+    assert not (tmp_path / "called").exists()
+    # Local operations are explicit. Preserve an unrelated staged file and a dirty edit.
+    def git(*argv):
+        return subprocess.check_output(["/usr/bin/git", *argv], cwd=project, env=env)
+
+    git("init", "-q")
+    unrelated = project / ".local-note"
+    unrelated.write_text("staged")
+    git("add", ".local-note")
+    unrelated.write_text("dirty")
+    def local_read(op):
+        return subprocess.check_output([local / "bin/devagent", "local", op],
+                                       cwd=project, env=env, text=True)
+    assert ".local-note" in local_read("status")
+    assert "+dirty" in local_read("diff")
+    assert "+staged" in local_read("staged")
+    for forbidden in ("commit", "push", "commit-tree", "update-ref", "send-pack",
+                      "merge", "rebase", "reset", "checkout", "pull"):
+        call("local", forbidden, error="invalid choice")
+    if os.getenv("DEVAGENT_QA_IMAGE"):
+        (project / "calc.py").chmod(0o644)
+        manual("apply", r["candidate"])
+        assert (project / "calc.py").read_text() == original.replace("x-y", "x+y")
+    assert git("show", ":.local-note") == b"staged"
+    assert unrelated.read_text() == "dirty"
     workflow.write_text("mine")
     hub("install", False)
     assert workflow.read_text() == "mine"

@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -13,28 +12,9 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from app.workflow.engine import Engine, live, require  # noqa: E402
-
-
-def project_root():
-    root = Path.cwd()
-    if shutil.which("git"):
-        result = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
-        )
-        if not result.returncode:
-            root = Path(result.stdout.rstrip("\n")).resolve()
-    return root
-
-
-def git_label():
-    if not shutil.which("git"):
-        return "—"
-    for args in (["branch", "--show-current"], ["rev-parse", "--short", "HEAD"]):
-        result = subprocess.run(["git", *args], capture_output=True, text=True)
-        if not result.returncode and result.stdout.strip():
-            return result.stdout.strip()
-    return "—"
+from app.workflow.engine import live, require
+from hub.factory import Factory, check_role
+from hub.snapshot import digest, snapshot  # noqa: E402
 
 
 def render(engine, root, run):
@@ -44,7 +24,7 @@ def render(engine, root, run):
         "🚀 DevAgent | Standalone",
         bar,
         f"📂 Project    {name}",
-        f"🌿 Branch     {git_label()}",
+        f"Root         {root}",
     ]
     if not run:
         return "\n".join([*lines, "⚪ No runs in this project"])
@@ -64,7 +44,7 @@ def render(engine, root, run):
         if state == "active"
         else 0
     )
-    limit = 1 if run["mode"] == "guided" else engine.cfg.workers
+    limit = 1 if run.get("factory") or run["mode"] == "guided" else engine.cfg.workers
     lines.extend(
         [
             f"🆔 Run        {run['id']}",
@@ -98,6 +78,14 @@ def dashboard(engine, project, root, args):
             rid = latest[0] if latest else ""
         run = engine.read(project, rid) if rid else None
         frame = render(engine, root, run)
+        if run and run.get("factory"):
+            frame += f"\nv{run['version']} · {run['reports']}"
+            if "analysis" in run.get("notes", {}):
+                frame += " · Analysis only, NOT VERIFIED"
+            if run.get("qa"):
+                frame += " · QA " + run["qa"]["verdict"]
+            for key, t in run["tasks"].items():
+                frame += f"\n{key} · {t['state']}"
         if rid:
             for row in hub.summary(rid):
                 tokens = (row["input"] or 0) + (row["output"] or 0)
@@ -115,7 +103,7 @@ def dashboard(engine, project, root, args):
 def execute(engine, project, args):
     command, run = args.command, getattr(args, "run", "")
     if command in ("status", "history"):
-        return engine.read(project, run, command == "history", request=vars(args))
+        return engine.read(project, run, command == "history", request={"command": command, "run": run})
     if command == "usage":
         from hub.core import Hub
         from hub.exchange import usage
@@ -145,59 +133,32 @@ def execute(engine, project, args):
         require(
             body.get("action")
             in (
-                "advance",
-                "decision",
-                "claim",
-                "renew",
-                "release",
-                "submit",
-                "review",
-                "fail",
-                "pause",
-                "cancel",
-                "resume",
-                "revise",
+                "frontier", "decision", "context", "plan", "claim", "submit",
+                "pause", "cancel", "resume", "reopen", "finish",
             ),
             "Invalid action",
         )
         payload = dict(run=run, **body)
     else:
-        require(sys.stdin.isatty(), "Manual terminal required")
-        state = engine.read(project, run)
-        require(state["version"] == args.version, "Stale version")
-        print(json.dumps(state, indent=2), file=sys.stderr)
-        payload = dict(
-            run=run, version=args.version, action=command, summary="Local confirmation"
-        )
+        actor = "qa-runner" if command == "qa" else "local-human"
+        payload = dict(run=run, version=args.version, action=command,
+                       summary=command, task=getattr(args, "task", ""))
         if command == "review":
-            task = state["tasks"].get(args.task, {})
-            require(task.get("state") == "submitted", "No submitted task")
-            actor = "local-human"
-            payload.update(
-                task=args.task,
-                data=dict(
-                    revision=task["evidence"]["revision"], decision=args.decision
-                ),
-            )
-        phrase = "approve" if command == "approve" else args.decision
-        require(
-            input(f"After inspecting the plan/diff type {phrase} to confirm: ")
-            == phrase,
-            "Cancelled",
-        )
+            payload["data"] = dict(decision=args.decision)
     return engine.apply(project, actor, **payload, request=payload, compact=True)
 
 
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
     commands = parser.add_subparsers(dest="command", required=True)
     from hub import register
 
     register(commands)
-    from hub import exchange, sandbox
+    from hub import exchange, local
+    local.register(commands)
 
-    sandbox.register(commands)
     exchange.register(commands)
     commands.add_parser("settings")
     commands.add_parser("jobs")
@@ -207,24 +168,38 @@ def main():
     start.add_argument("mode")
     start.add_argument("title")
     commands.add_parser("status").add_argument("run", nargs="?", default="")
-    for name in ("submit", "usage", "history", "approve", "review"):
+    for name in ("submit", "usage", "history", "approve", "review", "qa", "repair", "release", "share", "reconcile"):
         part = commands.add_parser(name)
         part.add_argument("run")
-        if name in ("approve", "review"):
+        if name in ("approve", "review", "qa", "repair", "release", "share", "reconcile"):
             part.add_argument("version", type=int)
-        if name == "review":
+        if name in ("review", "repair", "release"):
             part.add_argument("task")
+        if name == "review":
             part.add_argument("decision", choices=["accept", "reject"])
     board = commands.add_parser("dashboard")
     board.add_argument("run", nargs="?", default="")
     board.add_argument("--watch", action="store_true")
     args = parser.parse_args()
     root = Path.home() / ".devagent"
+    folder = args.root.absolute()
+    require(".." not in folder.parts and all(x.casefold() != ".git" for x in folder.parts)
+            and folder == folder.resolve() and folder.is_dir(), "Explicit regular project root required")
+    require(not root.is_relative_to(folder) and not folder.is_relative_to(root)
+            and root.resolve() == root, "State must be outside project")
+    for item in ("data", "reports", "jobs", "data/workflow.db", "data/hub.db"):
+        require((root / item).resolve() == root / item, "Unsafe storage link")
     (root / "data").mkdir(parents=True, exist_ok=True)
-    engine = Engine(root)
-    folder = project_root()
+    engine = Factory(root, folder)
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
+    if args.command == "local":
+        return print(local.execute(engine, project, args))
     if args.command in ("notes", "import-usage"):
+        if args.command == "import-usage" or args.action == "sync":
+            p = (args.file if args.command == "import-usage" else args.directory).expanduser().absolute()
+            require(not any(x.casefold() == ".git" for x in p.parts) and p.resolve() == p and
+                    not p.is_relative_to(folder) and not folder.is_relative_to(p),
+                    "Exchange outside project only")
         return print(
             json.dumps(exchange.exchange(engine, project, args), ensure_ascii=False)
         )
@@ -234,29 +209,19 @@ def main():
         return terminal.settings(root, project, folder)
     if args.command == "jobs":
         return terminal.jobs(root, project)
-    if args.command in ("sandbox", "run"):
-        if getattr(args, "background", False):
-            require(
-                "--background" in sys.argv[1 : sys.argv.index("--test")],
-                "Place --background before --test",
-            )
-            return terminal.launch(root, project)
-        return print(
-            json.dumps(
-                terminal.run_job(
-                    root,
-                    project,
-                    lambda: sandbox.execute(root, engine, project, folder, args),
-                )
-            )
-        )
     if args.command in ("menu", "impact"):
         from hub.navigation import impact, menu
 
         if args.command == "menu":
-            return print(menu(engine, project, folder, git_label()))
+            return print(menu(engine, project, folder, ""))
         return print(json.dumps(impact(folder, args.path), ensure_ascii=False))
     if args.command == "hub":
+        if args.action in ("route", "work"):
+            current = engine.read(project, args.run)
+            require(current.get("factory") == 3 and current.get("protocol") == 6, "Legacy history is read-only")
+            if args.action == "work":
+                check_role(current, args.role)
+                require(current["baseline"] == digest(snapshot(folder)[0]), "Baseline drift")
         from hub import dispatch
 
         return dispatch(root, engine, project, folder, args)

@@ -26,10 +26,29 @@ def register(commands):
         c.add_argument("--free-only", action="store_true")
 
 
+def consent(state, mid, model, role, task, prompt):
+    """Approve one exact egress at the terminal, including metadata and fallbacks."""
+    from .snapshot import digest
+    require(model["free"] and not model["input"] and not model["output"],
+            "Only confirmed zero-cost routes are eligible")
+    grant = dict(run=state["id"], version=state["version"], role=role, task=task,
+                 endpoint=model["base"], registry=mid, model=model["model"], content=prompt)
+    with open("/dev/tty", "r", encoding="utf8") as reader, open("/dev/tty", "w") as writer:
+        token = "share " + digest(grant)
+        print(json.dumps(grant, ensure_ascii=True), file=writer)
+        print("Confirm permitted data and direct free API access:", token, file=writer, flush=True)
+        require(reader.readline().strip() == token, "No sharing consent")
+
+
 def worker(hub, engine, args, body=None):
     state = engine.read(hub.project, args.run)
     require(state["state"] == "active", "Inactive run")
     coding = args.role in CODERS
+    if coding and state.get("factory"):
+        require(args.difficulty == "auto" and not args.model,
+                "Automatic V3 routing cannot override approved risk")
+        require(state["plan"]["dispatch"].get(args.task) == args.role,
+                "Unplanned coding dispatch")
     if coding:
         require(
             args.task in state["tasks"] and state["step"] == "execute",
@@ -44,6 +63,7 @@ def worker(hub, engine, args, body=None):
     if coding and getattr(args, "linked", False):
         reasons.append("linked imports")
     hard = bool(reasons) if args.difficulty == "auto" else args.difficulty == "hard"
+    mandatory_hard = hard and state.get("factory")
     options = hub.route(args.role, hard, args.model, args.free_only)
     report = dict(
         difficulty=("hard" if hard else "easy") if coding else "fixed",
@@ -84,6 +104,20 @@ def worker(hub, engine, args, body=None):
         with closing(engine.connect()) as db:
             return engine.get(db, hub.project, args.run)
 
+    def send(mid, model, role, content):
+        if state.get("factory"):
+            from .factory import check_role
+            from .snapshot import digest, snapshot
+            require(state.get("protocol") == 6, "Legacy work disabled")
+            check_role(state, args.role)
+            consent(state, mid, model, role, args.task, content)
+            latest = private_snapshot()
+            require(latest["version"] == state["version"] and
+                    digest(snapshot(engine.folder)[0]) == latest["baseline"], "Stale grant")
+            if coding:
+                require(live(latest["tasks"][args.task], time.time()), "Expired lease")
+        return invoke(hub, mid, model, role, content, args.run, args.task)
+
     if coding:
         t = private_snapshot()["tasks"][args.task]
         require(
@@ -102,19 +136,12 @@ def worker(hub, engine, args, body=None):
                 risk=state["risk"],
             )
             try:
-                decision = invoke(
-                    hub,
-                    jev,
-                    config["models"][jev],
-                    "jev",
-                    json.dumps(metadata, ensure_ascii=False),
-                    args.run,
-                    args.task,
-                )
+                decision = send(jev, config["models"][jev], "jev",
+                                json.dumps(metadata, ensure_ascii=False))
                 report["jev"] = dict(
                     choice=decision["answer"], confidence=decision["confidence"]
                 )
-                if decision["confidence"] >= 0.7 and not {
+                if not mandatory_hard and decision["confidence"] >= 0.7 and not {
                     "risk",
                     "repair",
                 }.intersection(reasons):
@@ -133,7 +160,7 @@ def worker(hub, engine, args, body=None):
             )
             + (
                 '\nReturn only JSON with complete replacement text for each changed file: {"files":{"path":"text"}}.\n'
-                if args.action == "sandbox"
+                if args.action == "sandbox" or state.get("factory")
                 else "\nPropose a unified diff confined to the listed paths.\n"
             )
             + brief
@@ -144,7 +171,7 @@ def worker(hub, engine, args, body=None):
         def check():
             r = private_snapshot()
             require(
-                r["state"] == "active"
+                r["state"] == "active" and r["version"] == state["version"]
                 and (
                     not coding
                     or (
@@ -158,13 +185,22 @@ def worker(hub, engine, args, body=None):
 
         check()
         try:
-            result = invoke(hub, mid, m, args.role, brief, args.run, args.task)
+            result = send(mid, m, args.role, brief)
         except ValueError as exc:
             if str(exc) not in {"Local RPM limit", "HTTP 429", "Provider cooling down"}:
                 raise
             errors.append(str(exc))
             continue
         check()
+        if coding and state.get("factory"):
+            from .snapshot import digest
+            proposal = json.loads(result["answer"])
+            require(isinstance(proposal, dict) and isinstance(proposal.get("files"), dict)
+                    and set(proposal["files"]) == set(t["paths"]), "Invalid coding proposal")
+            with hub.db() as ledger:
+                ledger.execute("INSERT INTO proposals VALUES(?,?,?,?,?,?)",
+                    (result["call_id"], state["package"], digest(body["lease"]), digest(brief),
+                     digest(result["answer"]), digest(proposal["files"])))
         return dict(**result, **report, fallback=errors)
     raise ValueError("API unavailable. " + ", ".join(errors))
 

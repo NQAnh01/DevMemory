@@ -1,0 +1,811 @@
+"""Standalone transaction boundary. Server runs remain readable but cannot issue v3 grants."""
+from contextlib import closing
+import base64
+import difflib
+import fnmatch
+import re
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import uuid
+from typing import Annotated, Literal
+
+from pydantic import Field, ValidationError
+from app.safety import clean
+from app.workflow.engine import Engine, require, step, view
+from .core import Schema
+from .snapshot import candidate, digest, permitted, snapshot
+from . import sandbox
+
+Text = Annotated[str, Field(min_length=1, max_length=2048)]
+Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+Category = Literal["normal", "negative", "boundary", "retry", "regression"]
+
+
+class Fact(Schema):
+    file: Text
+    line: int = Field(gt=0)
+    finding: Text
+    quote: Text
+
+
+class Question(Schema):
+    id: Key
+    question: Text
+    topic: Key
+    source: Fact
+    options: list[Text] = Field(min_length=2)
+    recommendation: Text
+    depends: list[Key]
+
+
+class Criterion(Schema):
+    given: Text
+    when: Text
+    then: Text
+    coverage: list[Category] = Field(min_length=1)
+
+
+class Task(Schema):
+    id: Key
+    goal: Text
+    needs: list[Key]
+    regions: dict[Text, list[int]] = Field(min_length=1)
+    criteria: list[Key] = Field(min_length=1)
+
+
+class Plan(Schema):
+    intent: Text
+    rules: Text
+    flow: Text
+    impact: Text
+    dependencies: Text
+    contracts: Text
+    reuse: Text
+    risks: Text
+    non_goals: Text
+    preserve: Text
+    invariants: dict[Key, Fact]
+    allowed_behavior: Text
+    prohibited: Text
+    validation: Text
+    offload: bool = False
+    facts: list[Fact] = Field(min_length=1)
+    unknowns: list[Text]
+    kind: Literal["FUNC-ONLY", "UI-CHANGE"]
+    risk: Literal["low", "medium", "high"]
+    image: Text = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    inputs: list[Text] = Field(min_length=1)
+    waivers: dict[Category, Text]
+    regression_files: list[Text]
+    excluded_tests: dict[Text, Text] = Field(default_factory=dict)
+    dispatch: dict[Key, Literal["developer", "frontend", "backend"]] = Field(default_factory=dict)
+    cleanup: Literal["fixture-only", "persistent"] = "persistent"
+    review_policy: Literal["local", "independent"]
+    audit_na: dict[Key, Text]
+    ac: dict[Key, Criterion] = Field(min_length=1)
+    tasks: list[Task] = Field(min_length=1)
+
+
+class Case(Schema):
+    id: Text = Field(pattern=r"^TC-[\w-]+$")
+    ac: Key
+    category: Category
+    input: Text
+    action: Text
+    expected: Text
+
+
+class Discovery(Schema):
+    roots: list[Text] = Field(min_length=1)
+    facts: list[Fact] = Field(min_length=1)
+    callers: Text
+    contracts: Text
+    rules: Text
+    legacy: Text
+    contradictions: Text
+    resolutions: dict[Text, Text]
+    unknowns: list[Text]
+    decisions: list[Key]
+    rationale: Text
+    citations: dict[Text, list[int]]
+
+
+def close_discovery(r, data, files):
+    from .navigation import affected
+    d = Discovery.model_validate(data)
+    require(not r["frontier"] and not d.unknowns and not r.get("pending_topics")
+            and set(d.decisions) == r["decisions"].keys(), "Unresolved discovery")
+    for p in d.roots:
+        permitted(p)
+    for fact in d.facts:
+        check_fact(fact, files)
+    fields = {"callers", "contracts", "rules", "legacy", "contradictions", "rationale"}
+    require(set(d.citations) == fields and all(
+        refs and all(0 <= i < len(d.facts) for i in refs)
+        and len(getattr(d, name).strip()) >= 5 for name, refs in d.citations.items()),
+        "Missing discovery citations or explanation")
+    cited = {i for refs in d.citations.values() for i in refs}
+    require(cited == set(range(len(d.facts))), "Unassigned discovery fact")
+    locations = {(fact.file, fact.line) for fact in d.facts}
+    require(len(locations) == len(d.facts) and len(locations) >= 2,
+            "Independent source citations required")
+    require(set(d.citations["legacy"]) != set(d.citations["contracts"]),
+            "Separate legacy and contract citations required")
+    seen, unresolved = affected(files, d.roots)
+    required = {p for p in seen if p in files} | {
+        p for p in files if Path(p).name in ("AGENTS.md", "PLAN.md", "PHASE.md", "TASKS.md")}
+    require(required <= {f.file for f in d.facts}, "Missing caller, dependency or rule evidence")
+    require(unresolved <= d.resolutions.keys(), "Resolve dynamic links and skipped files")
+    if r.get("context"):
+        r.setdefault("known_facts", []).extend(r["context"]["facts"])
+    r["context"] = d.model_dump()
+    r["gate1"] = digest([r["baseline"], r["context"], r["decisions"]])
+
+
+def topic(value):
+    return "".join(c for c in value.casefold() if c.isalnum())
+
+
+def downstream(tasks, roots):
+    bad = set(roots)
+    for key, task in tasks.items():
+        if bad.intersection(task.get("needs", [])):
+            bad.add(key)
+    return bad
+
+
+def invalidate(r, invalid, repair=False):
+    for key, task in r["tasks"].items():
+        if key in invalid:
+            for path in task.get("paths", []):
+                r["changes"].pop(path, None)
+            task.pop("lease", None)
+            task.update(state="todo", repairs=task.get("repairs", 0) + int(repair))
+        elif task["state"] == "blocked":
+            task["state"] = "testing"
+    r["cases"] = [tc for k, t in r["tasks"].items()
+                  if k not in invalid and t["state"] == "testing"
+                  for tc in t.get("locked_cases", [])]
+    for k in ("qa", "review", "suite", "candidate", "receipt", "attestation"):
+        r.pop(k, None)
+
+
+def test_file(p):
+    return any(part.casefold() in ("tests", "test", "__tests__", "spec", "e2e", "cypress", "specs", "integration-tests") for part in Path(p).parts) or bool(
+        re.search(r"(^test_|test\.php$|_test\.py$|\.(test|spec|cy|e2e|pest)\.)", Path(p).name, re.I))
+
+
+def inventory_files(files):
+    """Static discovery only. Never load project plugins or execute configuration."""
+    found = {p for p in files if test_file(p)}
+    for config, (raw, _) in files.items():
+        name = Path(config).name.lower()
+        if not re.match(r"^(phpunit.*\.xml|pest\.php|playwright\.config\.|cypress\.config\.|vitest\.config\.|vite\.config\.|package\.json|composer\.json|pytest\.ini|pyproject\.toml)", name):
+            continue
+        text = raw.decode()
+        if name in ("package.json", "composer.json"):
+            scripts = json.loads(text).get("scripts", {})
+            text = " ".join(str(v) for k,v in scripts.items() if re.search("test|spec|e2e|check", k, re.I))
+        base = Path(config).parent
+        patterns = re.findall(r"""(?:^|[\s'"=>])((?:\./)?[\w*/?{}.,@-]+)(?=[\s'"<]|$)""", text)
+        for pat in patterns:
+            if pat in (".", "./", "*", "**"):
+                continue
+            pat = str(base / pat)
+            variants = [pat]
+            for alt in re.findall(r"\{([^{}]+)\}", pat):
+                variants = [s.replace("{"+alt+"}", v) for s in variants for v in alt.split(",")]
+            for glob in variants:
+                found.update(p for p in files if p != config and
+                             (p.startswith(glob.rstrip("/")+"/") or fnmatch.fnmatchcase(p,glob)
+                              or fnmatch.fnmatchcase(p,glob.replace("**/",""))))
+        if re.search(r"(testDir|specPattern|testMatch|include|testpaths)\s*[:=]\s*[^'\"\s\[]", text):
+            raise ValueError("Dynamic test configuration requires manual inventory: " + config)
+    return found
+
+
+def restore_independent(r, tasks, plan, files):
+    prior = r.pop("held", None)
+    if not prior:
+        return
+    new = plan.model_dump()
+    for key, t in tasks.items():
+        old = prior["tasks"].get(key)
+        if not old or old["state"] != "testing" or key in plan.dispatch:
+            continue
+        if (any(old[k] != t[k] for k in ("goal", "regions", "criteria", "needs"))
+                or any(tasks[n]["state"] != "testing" for n in t["needs"])
+                or any(prior["ac"].get(ac) != new["ac"][ac] for ac in t["criteria"])):
+            continue
+        changes = {p: prior["changes"][p] for p in t["paths"]}
+        proposed = candidate(files, t["regions"], changes)
+        if any(proof.quote not in [line.strip() for line in proposed[proof.file][0].decode().splitlines()]
+               for proof in plan.invariants.values()):
+            continue
+        tasks[key] = old
+        r["changes"].update(changes)
+        r["cases"].extend(old["locked_cases"])
+
+
+def check_fact(fact, files):
+    require(fact.file in files and fact.line <= len(files[fact.file][0].splitlines()),
+            "Missing source line")
+    require(fact.quote == files[fact.file][0].decode().splitlines()[fact.line-1].strip(),
+            "Source quote mismatch")
+
+
+def package(r):
+    return digest([r["id"], r["title"], r["baseline"], r["decisions"], r.get("gate1"),
+                   r["plan"], sandbox.argv(r["plan"]["kind"]), r["plan_version"]])
+
+
+def prepare(r, data, files):
+    plan = Plan.model_validate(data)
+    require(not plan.offload or r.get("sharing"), "Share permission required")
+    require(not plan.unknowns and not r["frontier"], "Open frontier or unknowns")
+    require(r.get("gate1") and r["gate1"] == digest([r["baseline"], r["context"], r["decisions"]]),
+            "Gate 1 discovery required")
+    require(set(plan.audit_na) <= set(sandbox.AUDITS[1:]) and
+            (not plan.offload or "OFFLOAD_VERIFY_STATUS" not in plan.audit_na), "Invalid audit waiver")
+    coverage = {kind for ac in plan.ac.values() for kind in ac.coverage}
+    require({"normal", "regression"} <= coverage and set(plan.waivers) ==
+            {"negative", "boundary", "retry"} - coverage, "Incomplete coverage or waiver")
+    scenarios = set()
+    for ac in plan.ac.values():
+        require(len(ac.coverage) == 1, "One scenario per coverage category")
+        try:
+            value = digest(json.loads(ac.given))
+        except ValueError:
+            value = " ".join(ac.given.split())
+        key = (value, " ".join(ac.when.casefold().split()))
+        require(key not in scenarios, "Duplicate scenario")
+        scenarios.add(key)
+    if plan.kind == "UI-CHANGE":
+        require(all(ac.given != "page" for ac in plan.ac.values()),
+                "Select distinct heading levels for UI scenarios")
+    for ac in plan.ac.values():
+        sandbox.scenario(ac.when, ac.given, ac.coverage[0], plan.kind)
+    require(set(plan.invariants) == {k for k, ac in plan.ac.items() if "regression" in ac.coverage},
+            "Map legacy invariants to regression criteria")
+    for proof in plan.invariants.values():
+        require(any(f["file"] == proof.file and f["line"] == proof.line
+                    for i,f in enumerate(r["context"]["facts"]) if i in r["context"]["citations"]["legacy"]),
+                "Invariant missing legacy citation")
+        check_fact(proof, files)
+        require(proof.file in plan.inputs, "Missing legacy input")
+    require(bool(plan.dispatch) == plan.offload and set(plan.dispatch) <= {t.id for t in plan.tasks},
+            "Specify offloaded tasks and coding roles")
+    for fact in plan.facts:
+        check_fact(fact, files)
+    tasks, paths, ids = {}, set(), set()
+    for task in plan.tasks:
+        require(task.id not in tasks and set(task.needs) <= tasks.keys(),
+                "Duplicate task or dependency out of order")
+        require(not paths.intersection(task.regions), "Overlapping task files")
+        for path, region in task.regions.items():
+            permitted(path)
+            require(len(region) == 2, "Specify inclusive line range")
+            start, end = region
+            if path in files:
+                require(1 <= start <= end <= len(files[path][0].decode().splitlines()),
+                        "Invalid existing region")
+            else:
+                require(region == [1, 0], "New files require [1,0]")
+        paths.update(task.regions)
+        ids.update(task.criteria)
+        tasks[task.id] = dict(**task.model_dump(), paths=list(task.regions),
+                              state="todo", repairs=0)
+    require(paths <= set(r["context"]["roots"]), "Scope outside discovery")
+    from .navigation import affected
+    scope, _ = affected(files, paths)
+    inventory = inventory_files(files)
+    protected = (inventory & scope) | set(plan.regression_files)
+    require(not paths.intersection(inventory), "Existing tests are read-only")
+    require(not paths.intersection(protected), "Regression sources are immutable")
+    require(protected == set(plan.regression_files) and protected <= set(plan.inputs),
+            "Missing existing regression files")
+    require(set(plan.excluded_tests) == inventory - protected
+            and all(len(reason.strip()) >= 12 for reason in plan.excluded_tests.values()),
+            "Classify all indirect regression files")
+    require(set(plan.regression_files) <= files.keys(), "Missing frozen test")
+    require(len(plan.inputs) == len(set(plan.inputs)), "Duplicate QA input")
+    require(ids == plan.ac.keys() and all(k.startswith("AC-") for k in ids), "AC mapping")
+    require(paths <= set(plan.inputs) <= files.keys() | paths, "Missing QA input")
+    for path in plan.inputs:
+        permitted(path)
+        if path in files:
+            clean(files[path][0].decode())
+    restore_independent(r, tasks, plan, files)
+    r.update(plan=plan.model_dump(), tasks=tasks, risk=plan.risk,
+             plan_version=r["version"] + 1, state="awaiting_approval")
+    r["package"] = package(r)
+
+
+def submit_candidate(r, task, data, files):
+    t = r["tasks"].get(task)
+    require(t and t["state"] == "working" and t["until"] > time.time()
+            and data.get("lease") == t["lease"], "Live task lease required")
+    changes = data["files"]
+    require(set(changes) == set(t["paths"]), "Expected exact approved files")
+    proposed = candidate(files, t["regions"], changes)
+    for proof in r["plan"]["invariants"].values():
+        require(proof["quote"] in [line.strip() for line in proposed[proof["file"]][0].decode().splitlines()],
+                "Legacy invariant removed")
+    cases = [Case.model_validate(row).model_dump() for row in data["cases"]]
+    require(len({c["id"] for c in cases}) == len(cases)
+            and {c["id"] for c in cases}.isdisjoint(c["id"] for c in r["cases"]),
+            "Duplicate TC")
+    expected = {(ac, cat) for ac in t["criteria"] for cat in r["plan"]["ac"][ac]["coverage"]}
+    require(len(cases) == len(expected) and
+            {(c["ac"], c["category"]) for c in cases} == expected and
+            all((c["input"], c["action"], c["expected"]) ==
+                tuple(r["plan"]["ac"][c["ac"]][k] for k in ("given", "when", "then"))
+                for c in cases),
+            "Missing coverage or changed expected")
+    if "locked_cases" in t:
+        require(t["locked_cases"] == cases, "Cannot weaken locked tests")
+    t.update(state="testing", locked_cases=cases, accepted_lease=digest(t["lease"]))
+    t.pop("lease")
+    r["cases"].extend(cases)
+    r["changes"].update(changes)
+    if all(v["state"] == "testing" for v in r["tasks"].values()):
+        r.update(index=2, candidate=digest([r["package"], r["changes"]]),
+                 suite=digest(r["cases"]))
+
+
+def receipt(r):
+    qa = r["qa"]
+    return digest([r["candidate"], r["suite"], qa["container"], qa["stdout_hash"],
+                   qa["results"], qa["image"], qa["nonce"], qa.get("baseline_evidence"), qa.get("ledger"), qa.get("checks", {})])
+
+
+def verify_receipt(r):
+    qa = r.get("qa", {})
+    require(r.get("protocol") == 6 and qa.get("verdict") == "PASS"
+            and qa["candidate"] == r["candidate"] and qa["suite"] == digest(r["cases"])
+            and qa["stdout_hash"] == digest(qa["stdout"].encode())
+            and r.get("receipt") == receipt(r), "QA receipt missing or stale")
+    for name, sha in r["evidence"].items():
+        file = Path(r["reports"]) / name
+        require(file.is_file() and not file.is_symlink() and digest(file.read_bytes()) == sha,
+                "Evidence changed: " + name)
+
+
+def audit_review(r):
+    require(r["plan"]["review_policy"] == "local",
+            "BLOCKED: separate authenticated reviewer unavailable")
+    verify_receipt(r)
+    audits = {}
+    for key in sandbox.AUDITS:
+        if key in r["plan"]["audit_na"]:
+            audits[key] = "N/A " + r["plan"]["audit_na"][key]
+        elif key == "CODE_AUDIT_STATUS":
+            require("changes.txt" in r["evidence"], "Missing changes")
+            audits[key] = "LOCAL REVIEW " + r["evidence"]["changes.txt"]
+        else:
+            check = r["qa"].get("checks", {}).get(key, {})
+            require(check.get("status") == "PASS" and check.get("log", "").strip()
+                    and check.get("candidate") == r["candidate"],
+                    "Missing runner audit: " + key)
+            audits[key] = "PASS " + digest(check)
+    return audits
+
+
+def confirm(r, action):
+    require(r.get("plan", {}).get("review_policy") != "independent" or
+            action not in ("approve", "review", "apply", "stage"),
+            "BLOCKED: independent identity unavailable")
+    require(sys.stdin.isatty(), "Manual terminal required")
+    print(json.dumps(r, ensure_ascii=True, indent=2), file=sys.stderr)
+    token = r.get("candidate") or r.get("package") or r["id"]
+    if action == "review":
+        token = r["receipt"]
+    phrase = action + " " + token
+    print("Confirm " + phrase, file=sys.stderr)
+    require(input() == phrase, "Cancelled")
+
+
+def reconcile_calls(r, calls):
+    key = "OFFLOAD_VERIFY_STATUS"
+    checks = r["qa"].setdefault("checks", {})
+    checks.pop(key, None)
+    if calls and key in r["plan"]["audit_na"]:
+        r["qa"].update(verdict="BLOCKED", reason="Offload occurred despite audit waiver")
+    elif calls and r["plan"].get("dispatch"):
+        if not all(c["cost"] == 0 and c["model"] and c["mid"] and
+                   (c["status"] == "ok" or (c["role"] == "jev" and c["status"].startswith("ok ")))
+                   for c in calls):
+            return
+        for task, role in r["plan"]["dispatch"].items():
+            t = r["tasks"][task]
+            expected = digest({p:r["changes"][p] for p in t["paths"]})
+            if not any(c["role"] == role and c["task"] == task
+                       and c.get("package") == r["package"]
+                       and c.get("lease_hash") == t["accepted_lease"]
+                       and c.get("files_hash") == expected and c.get("request_hash")
+                       and c.get("response_hash") for c in calls):
+                return
+        checks[key] = dict(candidate=r["candidate"], status="PASS", log=json.dumps(calls))
+
+
+def ledger_rows(root, project, run):
+    from .core import Hub
+    with Hub(root, project).db() as db:
+        return [dict(row) for row in db.execute(
+            "SELECT c.rowid,task,role,mid,model,status,cost,p.* FROM calls c "
+            "LEFT JOIN proposals p ON p.call_id=c.rowid "
+            "WHERE project=? AND run=? ORDER BY c.rowid", (project, run))]
+
+
+def check_role(r, role):
+    require("qa" not in r, "Dispatch closed after QA")
+    require(r["state"] == "active" and r.get("sharing") and r["index"] < 3,
+            "Offload requires explicit local permission")
+    phases = ({"analyst", "explorer", "architect", "planner", "splitter"},
+              {"developer", "frontend", "backend", "test_writer"},
+              {"tester", "reviewer", "verifier", "documentation"})
+    require(role in phases[r["index"]], "Wrong role for phase")
+    if r["index"]:
+        require(r["plan"]["offload"] and r["approval"] == package(r),
+                "Offload outside approved plan")
+
+
+def transition(r, action, task, data, files, now):
+    tasks = r["tasks"]
+    if action == "share":
+        require(r["index"] == 0 and r["state"] == "active", "Phase 1 only")
+        confirm(r, action)
+        r["sharing"] = True
+        return
+    if action == "cancel":
+        r["state"] = "cancelled"
+        return
+    if action == "pause":
+        require(r["state"] == "active" and "qa" not in r, "Cannot pause after QA")
+        r["state"] = "paused"
+        return
+    if action == "resume":
+        require(r["state"] == "paused", "Resume preserves pending gates")
+        r["state"] = "active"
+        return
+    if action == "release":
+        t = tasks[task]
+        require(r["index"] == 1 and r["state"] == "active" and t["state"] == "working",
+                "No active task")
+        confirm(r, action)
+        t.pop("lease")
+        t.update(state="todo")
+        return
+    if action == "reconcile":
+        require(r["index"] == 2 and "qa" not in r, "No interrupted runner")
+        name = "devagent-" + r["attempt"]
+        require(not sandbox.docker(["ps", "-a", "--filter", "name=^/" + name + "(-base)?$",
+                                    "--format", "{{.ID}}"]).strip(), "Outstanding QA container")
+        confirm(r, action)
+        r["reconciled"] = r["version"]
+        return
+    if action == "finish":
+        require(r["index"] == 0 and r["state"] == "active" and not r["frontier"]
+                and r["mode"] in ("analyze", "plan", "discover", "review", "audit")
+                and data["report"].strip(), "Read-only report required")
+        r.update(state="completed", notes={"analysis": data["report"]}, steps=["discovery"], index=1)
+        return
+    if action == "approve":
+        require(r["state"] == "awaiting_approval" and r["package"] == package(r),
+                "No pending approval")
+        confirm(r, action)
+        r.update(approval=r["package"], state="active", index=1,
+                 approval_type="local-terminal")
+        if all(t["state"] == "testing" for t in tasks.values()):
+            r.update(index=2, candidate=digest([r["package"], r["changes"]]), suite=digest(r["cases"]))
+        return
+    if action == "reopen":
+        require((task in tasks or (not tasks and not task)) and data["reason"].strip()
+                and data["evidence"], "Conflict requires task, reason and evidence")
+        key = data.get("decision")
+        if tasks or key or r.get("gate1"):
+            proof = Fact.model_validate(data.get("evidence"))
+            check_fact(proof, files)
+            known = [*r.get("context", {}).get("facts", []),
+                     *r.get("plan", {}).get("facts", []),
+                     *r.get("plan", {}).get("invariants", {}).values(),
+                     *(d["source"] for d in r["decisions"].values() if isinstance(d, dict) and "source" in d),
+                     *r.get("known_facts", []),
+                     *(c["evidence"] for c in r["conflicts"] if isinstance(c["evidence"], dict))]
+            require(len(data["reason"].strip()) >= 12 and len(proof.finding.strip()) >= 8
+                    and not any((x["file"], x["quote"]) == (proof.file, proof.quote) for x in known),
+                    "New conflict evidence required")
+            if task:
+                from .navigation import affected
+                require(proof.file in affected(files, tasks[task].get("paths", []))[0],
+                        "Unrelated conflict evidence")
+            r["known_facts"] = list({(x["file"], x["quote"]):x for x in known}.values())
+        if key:
+            require(key in r["decisions"], "Unknown decision")
+            decision = r["decisions"][key]
+            if isinstance(decision, dict) and decision.get("source"):
+                from .navigation import affected
+                require(proof.file in affected(files, [decision["source"]["file"]])[0],
+                        "Conflict unrelated to decision")
+            withdrawn = {key}
+            for name, answer in r["decisions"].items():
+                if isinstance(answer, dict) and withdrawn.intersection(answer.get("depends", [])):
+                    withdrawn.add(name)
+            for name in withdrawn:
+                old = r["decisions"].pop(name)
+                r.setdefault("pending_topics", {})[name] = old.get("topic", name) if isinstance(old, dict) else name
+        r["conflicts"].append(dict(task=task, version=r["version"], reason=data["reason"],
+                                   evidence=data["evidence"], decision=key))
+        if tasks:
+            invalidate(r, set(tasks) if r.pop("tasks_before_drift", False)
+                       else downstream(tasks, [task]))
+            r["held"] = dict(tasks=tasks, changes=r["changes"], ac=r.get("plan", {}).get("ac", {}))
+        for k in ("approval", "package", "plan", "context", "gate1", "plan_version"):
+            r.pop(k, None)
+        r.update(index=0, tasks={}, changes={}, cases=[], sharing=False, state="active")
+        return
+    if action == "repair":
+        require(r["state"] == "blocked" and r.get("qa") and task in tasks,
+                "Blocked QA task required")
+        confirm(r, action)
+        invalidate(r, downstream(tasks, [task]), repair=True)
+        r.update(index=1, state="active")
+        return
+    require(r["state"] == "active", "Run not active")
+    if r["index"] == 0:
+        if action == "context":
+            close_discovery(r, data, files)
+        elif action == "frontier":
+            r.pop("gate1", None)
+            require(not r["frontier"] and data["questions"], "Resolve current frontier")
+            for raw in data["questions"]:
+                q = Question.model_validate(raw)
+                check_fact(q.source, files)
+                pending = r.get("pending_topics", {})
+                require(topic(q.topic) and (q.id not in pending or q.topic == pending[q.id])
+                        and (not r["decisions"] or q.depends or q.id in pending)
+                        and q.id not in r["frontier"] and q.id not in r["decisions"]
+                        and set(q.depends) <= r["decisions"].keys()
+                        and q.recommendation in q.options
+                        and all(topic(q.topic) != topic(x["topic"]) and topic(q.question) != topic(x["question"])
+                                and not (q.source.file == x["source"]["file"]
+                                         and q.source.line == x["source"]["line"]
+                                         and set(map(topic, q.options)) == set(map(topic, x["options"])))
+                                for x in [*r["frontier"].values(), *r["decisions"].values()]),
+                        "Repeated or dependent question")
+                r["frontier"][q.id] = q.model_dump()
+        elif action == "decision":
+            require(r["frontier"] and data.keys() == r["frontier"].keys(),
+                    "Answer the current frontier together")
+            for key, answer in data.items():
+                require(isinstance(answer, str) and answer.strip(), "Empty decision")
+                r.get("pending_topics", {}).pop(key, None)
+                r["decisions"][key] = dict(**r["frontier"][key], answer=answer)
+            r["frontier"] = {}
+        else:
+            require(action == "plan", "Phase 1 only")
+            require(r["mode"] in ("dev", "guided", "quick", "fix", "refactor"),
+                    "Read-only mode")
+            prepare(r, data, files)
+        return
+    require(r["approval"] == package(r), "Approval invalidated")
+    if r["index"] == 1:
+        if action == "claim":
+            t = tasks[task]
+            require(t["state"] == "todo" or
+                    (t["state"] == "working" and t["until"] <= now), "Task unavailable")
+            require(all(tasks[n]["state"] == "testing" for n in t["needs"])
+                    and not any(x["state"] == "working" and x["until"] > now
+                                for x in tasks.values()), "Dependency or active lease")
+            t.update(state="working", lease=uuid.uuid4().hex, until=now+3600)
+        else:
+            require(action == "submit", "Phase 2 only")
+            submit_candidate(r, task, data, files)
+        return
+    require(r["candidate"] == digest([r["package"], r["changes"]])
+            and r["suite"] == digest(r["cases"]), "Stale candidate")
+    if action == "qa":
+        require("qa" not in r, "Already tested")
+        regions = {p: region for t in tasks.values() for p, region in t["regions"].items()}
+        actual = candidate(files, regions, r["changes"])
+        r["qa"] = sandbox.verify(r, actual, files)
+    else:
+        require(task in tasks and action == "review" and r.get("qa", {}).get("verdict") == "PASS",
+                "Independent QA required")
+        require(set(data) == {"decision"} and data["decision"] in ("accept", "reject"),
+                "Review decision required")
+        ok = data["decision"] == "accept"
+        audits = audit_review(r) if ok else r["qa"]["audits"]
+        confirm(r, action)
+        if ok:
+            verify_receipt(r)
+        r["attestation"] = "local-terminal, identity not independently authenticated"
+        r["qa"]["audits"] = audits
+        r["review"] = "APPROVED" if ok else "CHANGES_REQUESTED"
+        if ok:
+            for t in tasks.values():
+                t["state"] = "done"
+            r.update(index=3, state="completed")
+        else:
+            r["state"] = "blocked"
+            for t in tasks.values():
+                t["state"] = "blocked"
+
+
+def documents(r, files):
+    dump = lambda x: json.dumps(x, ensure_ascii=False, indent=2)
+    docs = {"PHASE.md": "# Phase 1\n\n" + dump({
+        k: r[k] for k in ("title", "baseline", "context", "gate1", "decisions", "frontier", "conflicts",
+                          "plan_version", "package", "approval", "plan") if k in r
+    }) + "\n\n" + dump(sandbox.argv(r.get("plan", {}).get("kind")))}
+    docs["TASKS.md"] = "# Tiến độ\n\n" + dump({
+        k: {a: b for a, b in t.items() if a != "lease"} for k, t in r["tasks"].items()
+    })
+    if "analysis" in r["notes"]:
+        docs["ANALYSIS.md"] = "# Chỉ đọc · chưa xác minh\n" + r["notes"]["analysis"]
+    if r["changes"]:
+        docs["QC_TEST_PLAN.md"] = "# Testcase\n\n" + dump(r["cases"])
+        docs["proposal.json"] = dump(r["changes"])
+        docs["changes.txt"] = "".join(
+            line for p, value in r["changes"].items()
+            for line in difflib.unified_diff(files.get(p, (b"",))[0].decode().splitlines(True),
+                                              value.splitlines(True), "before/"+p, "after/"+p)
+        )
+    if "qa" in r:
+        qa = r["qa"]
+        lines = ["# Báo cáo kiểm chứng", r["id"], qa["verdict"],
+                 r.get("review", "Chưa duyệt"), r.get("attestation", ""), qa.get("reason", ""),
+                 "Phạm vi dọn dẹp: " + qa.get("cleanup_scope", "chưa xác minh"),
+                 "Dữ liệu thử còn lại: " + str(qa["leftovers"] if qa["leftovers"] is not None
+                                                else "chưa xác minh")]
+        for key, case in qa["results"].items():
+            lines.append(f'{case["ac"]} / {key} · {case["status"]} · Mong đợi '
+                         f'{case["expected"]} · Thực tế {case["actual"]}')
+        if r["state"] == "blocked":
+            lines.append("Dừng. Xem bằng chứng và đề xuất quay Phase 2 nếu cần sửa.")
+        docs["QA_REPORT.md"] = "\n\n".join(lines) + "\n\n~~~json\n" + dump(qa) + "\n~~~\n"
+        docs["stdout.log"] = qa["stdout"]
+    return docs
+
+
+class Factory(Engine):
+    def __init__(self, root, folder):
+        super().__init__(root)
+        self.folder = folder
+        self.exports = root / "reports"
+        with closing(self.connect()) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS runner_ids("
+                       "project TEXT,id TEXT,version INTEGER,nonce TEXT,PRIMARY KEY(project,id,version))")
+            db.execute("CREATE TABLE IF NOT EXISTS factory_versions("
+                       "project TEXT,id TEXT,version INTEGER,body TEXT,"
+                       "PRIMARY KEY(project,id,version))")
+
+    def apply(self, project, actor, action, run="", version=0, summary="",
+              task="", data=None, request=None, compact=False):
+        data = {} if data is None else data
+        require(isinstance(data, dict), "Invalid fields")
+        clean(json.dumps(data, ensure_ascii=False, allow_nan=False))
+        manifest, files = snapshot(self.folder)
+        baseline = digest(manifest)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            if action == "start":
+                require(data.get("mode") != "verify", "Use qa ID VERSION on a locked candidate")
+                require(not run and data["mode"] in self.cfg.flows and
+                        0 < len(summary.strip()) <= 200, "Invalid mode or title")
+                run = uuid.uuid4().hex
+                r = dict(id=run, version=0, factory=3, protocol=6, mode=data["mode"], title=clean(summary),
+                         owner=actor, created=now, steps=["discovery", "execute", "verify"],
+                         index=0, tasks={}, notes={}, decisions={}, frontier={}, cases=[],
+                         conflicts=[], changes={}, baseline=baseline, state="active")
+            else:
+                r = self.get(db, project, run)
+                if action not in ("qa", "reconcile"):
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='factory_attempts'").fetchone():
+                        require(not db.execute("SELECT 1 FROM factory_attempts WHERE project=? AND id=? AND version=?",
+                                               (project, run, version)).fetchone(),
+                                "Interrupted QA requires reconciliation")
+                if action == "reconcile":
+                    previous = db.execute("SELECT nonce FROM runner_ids WHERE project=? AND id=? AND version=?",
+                                          (project, run, version)).fetchone()
+                    require(previous, "No interrupted runner")
+                    r["attempt"] = previous[0]
+                    require(db.execute("SELECT 1 FROM sqlite_master WHERE name='factory_attempts'").fetchone()
+                            and db.execute("SELECT 1 FROM factory_attempts WHERE project=? AND id=? AND version=?",
+                                           (project, run, version)).fetchone(), "No interrupted runner")
+                require(r.get("factory") == 3 and r.get("protocol") == 6, "Legacy history read-only. Start a new plan")
+                require(r["version"] == version, "Stale version")
+                require(r["state"] not in ("completed", "cancelled"), "Closed run")
+                require(action != "qa" or
+                        (r["state"] == "active" and r["index"] == 2 and "qa" not in r),
+                        "No pending QA")
+                if action == "reopen":
+                    if r["baseline"] != baseline:
+                        r["tasks_before_drift"] = True
+                        r.pop("held", None)
+                    r["baseline"] = baseline
+                elif action not in ("cancel", "reconcile"):
+                    require(baseline == r["baseline"], "Baseline drift. Reopen Phase 1")
+                if action == "qa":
+                    # Commit a durable intent before starting the external runner.
+                    # A crash must never result in a silent duplicate execution.
+                    db.execute("CREATE TABLE IF NOT EXISTS factory_attempts("
+                               "project TEXT,id TEXT,version INTEGER,PRIMARY KEY(project,id,version))")
+                    inserted = db.execute("INSERT OR IGNORE INTO factory_attempts VALUES(?,?,?)",
+                                          (project, run, version)).rowcount
+                    if not inserted:
+                        raise ValueError("BLOCKED: interrupted QA, reconcile before reopening")
+                    r["attempt"] = uuid.uuid4().hex
+                    db.execute("INSERT INTO runner_ids VALUES(?,?,?,?)", (project, run, version, r["attempt"]))
+                    db.commit()
+                    db.execute("BEGIN IMMEDIATE")
+                    require(self.get(db, project, run)["version"] == version, "Stale QA")
+                try:
+                    transition(r, action, task, data, files, now)
+                except (KeyError, IndexError, TypeError, AttributeError, ValidationError) as exc:
+                    raise ValueError("Invalid phase payload: " + str(exc)[:500]) from None
+            if action == "qa" and r["qa"]["verdict"] == "PASS":
+                calls = ledger_rows(self.path.parent.parent, project, run)
+                r["qa"]["ledger"] = digest(calls)
+                reconcile_calls(r, calls)
+            if action == "qa":
+                tasks = r["tasks"]
+                if r["qa"]["verdict"] == "PASS":
+                    r["receipt"] = receipt(r)
+                    if r["plan"]["review_policy"] == "independent":
+                        r["qa"].update(verdict="BLOCKED", reason="Independent identity unavailable")
+                    for key in sandbox.AUDITS[1:]:
+                        if key in r["plan"]["audit_na"]:
+                            r["qa"]["audits"][key] = "N/A " + r["plan"]["audit_na"][key]
+                        else:
+                            item = r["qa"].get("checks", {}).get(key, {})
+                            if not (item.get("status") == "PASS" and item.get("log", "").strip()
+                                    and item.get("candidate") == r["candidate"]):
+                                r["qa"].update(verdict="BLOCKED", reason="Unverified audit: " + key)
+                if r["qa"]["verdict"] != "PASS":
+                    r["state"] = "blocked"
+                    for t in tasks.values():
+                        t["state"] = "blocked"
+            if action in ("approve", "qa", "review", "reconcile"):
+                if snapshot(self.folder)[0] != manifest:
+                    require(action == "qa", "Baseline changed during confirmation")
+                    r["qa"].update(verdict="BLOCKED", reason="Baseline changed during QA")
+                    r["state"] = "blocked"
+            if action == "review" and r.get("review") == "APPROVED":
+                require(r["qa"]["ledger"] == digest(ledger_rows(self.path.parent.parent, project, run)),
+                        "Dispatch ledger changed since QA")
+            if r.get("qa", {}).get("verdict") == "BLOCKED":
+                for row in r["qa"]["results"].values():
+                    if row["status"] == "PASS":
+                        row.update(status="BLOCKED", reason=r["qa"].get("reason"))
+            r.update(version=version+1, updated=int(time.time()))
+            out = self.exports / project / run
+            require(out.resolve() == out, "Unsafe report directory")
+            out.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path = Path(tempfile.mkdtemp(prefix=f'v{r["version"]}-', dir=out))
+            r["reports"] = str(path)
+            for name, text in documents(r, files).items():
+                with (path / name).open("x", encoding="utf8", newline="") as stream:
+                    stream.write(text)
+            for sha, encoded in r.get("qa", {}).get("artifacts", {}).items():
+                with (path / (sha + ".jpg")).open("xb") as stream:
+                    stream.write(base64.b64decode(encoded, validate=True))
+            if action in ("start", "reopen"):
+                with (path / "baseline.json").open("x") as stream:
+                    json.dump(manifest, stream)
+                r["manifest"] = str(path / "baseline.json")
+            if "qa" in r:
+                r["evidence"] = {f.name: digest(f.read_bytes()) for f in path.iterdir()}
+            body = json.dumps(r, ensure_ascii=False)
+            db.execute("INSERT INTO factory_versions VALUES(?,?,?,?)",
+                       (project, run, r["version"], body))
+            db.execute("INSERT OR REPLACE INTO runs VALUES(?,?,?,?)", (project, run, now, body))
+            db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?)",
+                       (project, run, r["version"], now, actor, action, task, clean(summary)))
+            result = view(r, db, project, 1, task if action == "claim" else "")
+            self.record(db, project, step(r), action, request, result)
+            return result

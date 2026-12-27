@@ -1,513 +1,413 @@
-"""Test untrusted changes inside a disposable container. No host mounts or model shell."""
-
-import argparse
-import difflib
-import hashlib
+"""QA only. No project mounts, inherited provider environment or host test command."""
 import io
+import base64
 import json
 import os
+from pathlib import Path
 import re
-import selectors
-import shlex
-import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import time
 import uuid
-from contextlib import closing
-from pathlib import Path
 
 from app.safety import clean
-from app.workflow.engine import covers, live, require, safe_path
+from app.workflow.engine import require
+from .snapshot import digest, permitted
 
-from . import Hub, worker
-from .navigation import graph
+# Lock process creation before loading any project byte. The reviewed, immutable
+# image supplies /qa.py, not a shell, package manager or test from the candidate.
+LOCK = """
+import ctypes, runpy, tarfile, sys, os
+os.umask(0o022)
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as source:
+    for entry in source:
+        if not entry.isfile() or entry.name.startswith("/") or ".." in entry.name.split("/"):
+            raise SystemExit(125)
+        path = "/work/" + entry.name
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "xb") as out:
+            out.write(source.extractfile(entry).read())
+os.setgroups([])
+os.setgid(65534)
+os.setuid(65534)
+if os.getuid() != 65534 or os.access("/work", os.W_OK):
+    raise SystemExit(125)
+def restrict():
+    lib = ctypes.CDLL('libseccomp.so.2')
+    lib.seccomp_init.restype = ctypes.c_void_p
+    ctx = ctypes.c_void_p(lib.seccomp_init(0x7fff0000))
+    if not ctx or lib.prctl(38, 1, 0, 0, 0):
+        raise SystemExit(125)
+    for name in (b'execve', b'execveat', b'fork', b'vfork', b'clone', b'clone3', b'ptrace', b'unshare', b'setns'):
+        nr = lib.seccomp_syscall_resolve_name(name)
+        if nr == -1 or lib.seccomp_rule_add(ctx, 0x00050001, nr, 0):
+            raise SystemExit(125)
+    if lib.seccomp_load(ctx):
+        raise SystemExit(125)
+# An immutable image adapts a single input to an observation. The process
+# importing candidate source cannot write the parent controller's stdout.
+import json
+request = json.load(open("/work/request.json"))
+rows = []
+regressions = {}
+jobs = [(False, tc) for tc in request.pop("cases")]
+for path in request.get("regression", {}):
+    jobs.append((True, dict(id=path, input=path, action="regression")))
+for regression, case in jobs:
+    rd, wr = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(rd)
+        os.dup2(2, 1)
+        try:
+            restrict()
+            if regression:
+                import unittest, types, io
+                path = "/work/src/" + case["input"]
+                if not path.endswith(".py"):
+                    raise RuntimeError("Unsupported regression runner")
+                sys.path.insert(0, "/work/src")
+                mod = types.ModuleType("frozen_test")
+                mod.__file__ = path
+                exec(compile(open(path, "rb").read(), path, "exec"), vars(mod))
+                suite = unittest.defaultTestLoader.loadTestsFromModule(mod)
+                observations = {}
+                exercised = set()
+                returned = {}
+                import ast
+                source_tree = ast.parse(open(path, "rb").read())
+                direct = {node.lineno for node in ast.walk(source_tree)
+                          if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                          and node.func.attr == "assertEqual" and len(node.args) == 2
+                          and isinstance(node.args[0], ast.Call)
+                          and isinstance(node.args[1], ast.Constant)}
+                class Evidence(unittest.TextTestResult):
+                    def startTest(self, test):
+                        super().startTest(test)
+                        if test.id() in observations:
+                            raise RuntimeError("Duplicate regression ID")
+                        observations[test.id()] = 0
+                        def count(frame, event, arg):
+                            if (event == "call" and frame.f_code.co_filename.startswith("/work/src/")
+                                    and frame.f_code.co_filename != path
+                                    and frame.f_code.co_name != "<module>"):
+                                exercised.add(test.id())
+                            if (event == "return" and frame.f_code.co_filename.startswith("/work/src/")
+                                    and frame.f_code.co_filename != path and frame.f_back
+                                    and frame.f_back.f_code.co_filename == path):
+                                returned[test.id()] = (frame.f_back.f_lineno, arg)
+                            if (event == "call" and frame.f_globals.get("__name__") == "unittest.case"
+                                    and frame.f_code.co_name == "assertEqual"
+                                    and frame.f_back.f_code.co_filename == path
+                                    and frame.f_back.f_lineno in direct
+                                    and test.id() in returned
+                                    and returned[test.id()][0] == frame.f_back.f_lineno
+                                    and returned[test.id()][1] is frame.f_locals.get("first")
+                                    and frame.f_locals.get("self") is test):
+                                observations[test.id()] += 1
+                        sys.setprofile(count)
+                    def stopTest(self, test):
+                        sys.setprofile(None)
+                        super().stopTest(test)
+                result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Evidence).run(suite)
+                if not (result.testsRun and result.wasSuccessful() and not result.skipped
+                        and not result.expectedFailures):
+                    raise RuntimeError("Missing, skipped or failing regression: " + path)
+                if set(observations) != exercised or len(observations) != result.testsRun or not all(observations.values()):
+                    raise RuntimeError("Missing unittest assertion")
+                value = json.dumps(observations)
+            else:
+                observe = runpy.run_path("/qa.py")["observe"]
+                value = observe(case)
+            if not isinstance(value, str) or not value.strip():
+                raise RuntimeError("No observation")
+            with os.fdopen(wr, "wb") as out:
+                out.write(json.dumps(value).encode())
+            os._exit(0)
+        except BaseException:
+            import traceback
+            traceback.print_exc()
+            os._exit(1)
+    os.close(wr)
+    with os.fdopen(rd, "rb") as stream:
+        raw = stream.read(16385)
+    _, status = os.waitpid(pid, 0)
+    if status or not raw or len(raw) > 16384:
+        raise RuntimeError("Observation failed for " + case["id"])
+    actual = json.loads(raw)
+    if not isinstance(actual, str):
+        raise RuntimeError("Invalid observation")
+    if regression:
+        observations = json.loads(actual)
+        if not observations or not all(type(n) == int and n > 0 for n in observations.values()):
+            raise RuntimeError("Empty regression")
+        regressions[case["input"]] = dict(source=request["regression"][case["input"]], assertions=observations)
+        continue
+    rows.append(dict(id=case["id"], actual=actual, status="PASS", attempts=1,
+                     assertions=1, log="isolated observation, exec denied, host compares expected"))
+paths = sorted(os.path.relpath(os.path.join(root, file), "/work/src")
+               for root, _, files in os.walk("/work/src") for file in files)
+expected = request.pop("paths")
+print(json.dumps(dict(**request, executed_regressions=regressions, results=rows, leftovers=len(set(paths) ^ set(expected)),
+                      cleanup_log="checked immutable filesystem inventory; no database mounted")))
+"""
+ARGV = ["/usr/bin/python3", "-I", "-S", "-B", "-c", LOCK]
+# The trusted UI driver and browser are built into a separate reviewed image.
+# No executable, script or command line is supplied by the project.
+UI_ARGV = ARGV[:-1] + [LOCK.split("def restrict():")[0] + """
+os.execve("/usr/bin/node", ["node", "/ui.js"], {"HOME": "/tmp", "PATH": "/usr/bin"})
+"""]
 
 
-def register(commands):
-    for mode in ("sandbox", "run"):
-        p = commands.add_parser(mode)
-        if mode == "run":
-            p.add_argument("--background", action="store_true")
-            p.add_argument("goal", help="single scoped low-risk task")
-            p.add_argument("--mode", choices=["quick", "dev"], default="quick")
-        else:
-            p.add_argument("--native", action="store_true")
-            p.add_argument("run")
-            p.add_argument("--task", required=True)
-        p.add_argument("--file", action="append", required=True)
-        p.add_argument(
-            "--role", choices=["developer", "backend", "frontend"], default="developer"
-        )
-        p.add_argument("--free-only", action="store_true")
-        p.add_argument("--model", default="")
-        p.add_argument("--difficulty", choices=["auto", "easy", "hard"], default="auto")
-        p.add_argument("--image", default="python:3.12-slim")
-        p.add_argument("--timeout", type=int, default=120)
-        p.add_argument("--test", nargs=argparse.REMAINDER, required=True)
-
-
-def allowed(name):
-    safe_path(name)
-    return not any(
-        x.startswith(
-            (".env", ".ssh", ".aws", ".npmrc", ".netrc", ".pypirc", ".devagent")
-        )
-        or x.endswith((".key", ".pem", ".p12", ".pfx", ".jks"))
-        or x in {"credentials", "id_rsa", "id_ed25519"}
-        for x in name.lower().split("/")
-    )
-
-
-def snapshot(folder):
-    def git(*cmd):
-        return subprocess.check_output(["git", *cmd], cwd=folder)
-
-    require(not git("status", "--porcelain"), "Clean Git checkout required")
-    base = git("rev-parse", "HEAD").decode().strip()
-    files = {}
-    with tempfile.TemporaryFile() as tmp:
-        subprocess.run(
-            ["git", "archive", "--format=tar", base], cwd=folder, stdout=tmp, check=True
-        )
-        require(tmp.tell() < 128 * 1024**2, "Snapshot too large (128 MiB)")
-        tmp.seek(0)
-        with tarfile.open(fileobj=tmp) as tar:
-            for entry in tar:
-                if entry.isfile() and allowed(entry.name):
-                    files[entry.name] = (
-                        tar.extractfile(entry).read(),
-                        entry.mode & 0o777,
-                    )
-    return base, files
+def argv(kind):
+    return UI_ARGV if kind == "UI-CHANGE" else ARGV
+AUDITS = ("CODE_AUDIT_STATUS", "API_CONTRACT_STATUS", "SECURITY_L1_STATUS",
+          "SAST_STATUS", "OFFLOAD_VERIFY_STATUS")
 
 
 def archive(files):
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w") as tar:
-        for name, (content, mode) in files.items():
+        for name, content in files.items():
             entry = tarfile.TarInfo(name)
-            entry.mode = mode
+            entry.mode = 0o444
             entry.size = len(content)
             tar.addfile(entry, io.BytesIO(content))
     return data.getvalue()
 
 
-def resolve_image(args):
-    require(shutil.which("docker"), "Docker required")
-    require(
-        args.test and 1 <= args.timeout <= 900, "Provide --test argv and timeout 1..900"
-    )
-    require(re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._:/@-]*", args.image), "Invalid image")
-    image = subprocess.check_output(
-        ["docker", "image", "inspect", "--format", "{{.Id}}", args.image], text=True
-    ).strip()
-    require(
-        re.fullmatch("sha256:[a-f0-9]{64}", image), "Pull a trusted local image first"
-    )
-    return image
+def docker(args, payload=None, timeout=30, record=None):
+    exe = next((p for p in ("/usr/bin/docker", "/usr/local/bin/docker")
+                if Path(p).is_file()), None)
+    require(exe, "Docker unavailable")
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        proc = subprocess.run(
+            [exe, "--host=unix:///var/run/docker.sock", *args], cwd=tmp,
+            env={"HOME": tmp, "PATH": "/usr/bin:/bin", "DOCKER_CONFIG": tmp},
+            input=payload or b"", capture_output=True, timeout=timeout,
+        )
+    require(len(proc.stdout) + len(proc.stderr) <= 4000000, "Output limit")
+    if record is not None:
+        record["exit"] = proc.returncode
+        record["stderr"] = clean(proc.stderr.decode(errors="replace"))
+        record["stdout"] = clean(proc.stdout.decode(errors="replace"))
+        return proc.stdout
+    if proc.returncode:
+        raise ValueError(clean(proc.stderr.decode(errors="replace")[:1000]) or "Docker failed")
+    return proc.stdout
 
 
-def isolated(files, image, args):
-    name = "devagent-" + uuid.uuid4().hex
-    cmd = [
-        "docker",
-        "run",
-        "--rm",
-        "--pull=never",
-        "--name",
-        name,
-        "-i",
-        "--network=none",
-        "--read-only",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--user=65534:65534",
-        "--pids-limit=128",
-        "--memory=512m",
-        "--cpus=1",
-        "--ulimit",
-        "nofile=512:512",
-        "--tmpfs",
-        "/tmp:size=64m,mode=1777",
-        "--tmpfs",
-        "/work:size=320m,mode=1777",
-        "-w",
-        "/work",
-        "-e",
-        "HOME=/tmp",
-        "--entrypoint",
-        "/bin/sh",
-        image,
-        "-c",
-        'tar -xf - && exec "$@"',
-        "devagent",
-        *args.test,
-    ]
-    with tempfile.TemporaryFile() as src, selectors.DefaultSelector() as poll:
-        src.write(archive(files))
-        src.seek(0)
-        proc = subprocess.Popen(
-            cmd, stdin=src, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-        )
-        poll.register(proc.stdout, selectors.EVENT_READ)
-        deadline = time.monotonic() + args.timeout
-        buf = bytearray()
-        try:
-            while True:
-                require(
-                    poll.select(max(0, deadline - time.monotonic()))
-                    and time.monotonic() < deadline,
-                    "Sandbox timeout",
-                )
-                block = os.read(proc.stdout.fileno(), 65536)
-                if not block:
-                    break
-                buf.extend(block)
-                require(len(buf) <= 2_000_000, "Sandbox output limit")
-            code = proc.wait(timeout=max(1, deadline - time.monotonic()))
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-                subprocess.run(
-                    ["docker", "rm", "-f", name], capture_output=True, timeout=15
-                )
-            proc.stdout.close()
-    out = buf.decode(errors="replace")
-    require(code not in (125, 126, 127), "Docker or test command unavailable")
-    empty = re.search(
-        r"Ran 0 tests|no tests ran|\b[1-9]\d* skipped\b|skipped=[1-9]", out, re.I
-    )
-    return (code == 0 and not empty), out
+def inspect_image(image, ui=False):
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "Pin local image ID")
+    info = json.loads(docker(["image", "inspect", image]))[0]
+    config = info["Config"]
+    require(info["Id"] == image and not config.get("Volumes")
+            and not config.get("Healthcheck") and not config.get("Env")
+            and (config.get("Labels") or {}).get("devagent.qa") == ("playwright" if ui else "1"),
+            "Requires reviewed offline QA image without mounts, env or healthcheck")
 
 
-def edits(answer, files, paths):
-    obj = json.loads(answer)
-    changes = obj.get("files") if isinstance(obj, dict) else None
-    require(isinstance(changes, dict) and changes, "Expected JSON files")
-    candidate = files.copy()
-    diff = []
-    changed = []
-    for name, content in changes.items():
-        require(
-            name in paths and allowed(name) and isinstance(content, str),
-            "Outside explicit scope",
-        )
-        clean(content)
-        old, mode = files.get(name, (b"", 0o644))
-        if old == content.encode():
-            continue
-        before = old.decode()
-        require(
-            (not before or before.endswith("\n")) and content.endswith("\n"),
-            "Need newline-terminated text",
-        )
-        changed.append(name)
-        candidate[name] = (content.encode(), mode)
-        if name not in files:
-            diff.extend([f"diff --git a/{name} b/{name}\n", "new file mode 100644\n"])
-        diff.extend(
-            difflib.unified_diff(
-                before.splitlines(True),
-                content.splitlines(True),
-                fromfile="a/" + name if name in files else "/dev/null",
-                tofile="b/" + name,
-            )
-        )
-    require(changed, "No change")
-    return candidate, changed, "".join(diff)
-
-
-def ask(hub, engine, args, role, brief, lease=""):
-    request = argparse.Namespace(**vars(args))
-    request.role = role
-    request.action = "sandbox"
-    if not lease:
-        request.task = ""
-        request.model = ""
-        request.difficulty = "auto"
-    response = worker(hub, engine, request, dict(brief=brief, lease=lease))
-    require(
-        "answer" in response, f"Assign an API model for {role} in devagent settings"
-    )
-    return clean(response["answer"])
-
-
-def execute(root, engine, project, folder, args):
-    hub = Hub(root, project)
-    auto = args.command == "run"
-    require(len(set(args.file)) == len(args.file) <= 40, "Use unique paths")
-    for f in args.file:
-        require(
-            allowed(f) and re.fullmatch(r"[a-zA-Z0-9_./@+-]+", f), "Unsafe filename"
-        )
-    require(not any("\n" in x or "\r" in x for x in args.test), "Invalid test argv")
-    image = resolve_image(args)
-    base, files = snapshot(folder)
-    native = getattr(args, "native", False)
-    for f in args.file:
-        require(
-            (folder / f).resolve() == folder / f
-            and ((folder / f).is_file() and f in files or not (folder / f).exists()),
-            "Scope must contain only regular tracked files or new files",
-        )
-    context = clean(
-        json.dumps(
-            {k: files.get(k, (b"",))[0].decode() for k in args.file}, ensure_ascii=False
-        )
-    )
-    require(len(context) < 40000, "Scope too large")
-    command = clean(shlex.join(args.test))
-    require(len(command) <= 500, "Command too long")
-
-    def send(r, action, note, task="", **data):
-        return engine.apply(
-            project, "local-agent", action, r["id"], r["version"], note, task, data
-        )
-
-    mode = getattr(args, "mode", "quick")
-    if mode == "dev" or len(args.file) > 1:
-        edges, skipped = graph(folder)
-        internal = sum(
-            len(set(edges.get(f, [])).intersection(args.file)) for f in args.file
-        )
-        clients = sum(
-            bool(set(v).intersection(args.file))
-            for k, v in edges.items()
-            if k not in args.file
-        )
-        args.linked = bool(internal)
-    if auto:
-        policy = hub.state()["policy"]
-        require(
-            policy["enabled"]
-            and all(
-                policy["routes"].get(k, [""])[0]
-                for k in ("analyst", "planner", "reviewer")
-            )
-            and any(policy["routes"].get(args.role, [])),
-            "Configure Hybrid, analyst, planner, reviewer and coding role in devagent settings",
-        )
-        args.task = "code"
-        r = engine.apply(
-            project, "local-agent", "start", summary=args.goal, data={"mode": mode}
-        )
-        args.run = r["id"]
-        print("Run " + args.run, file=sys.stderr, flush=True)
-        r = send(r, "advance", "Git base " + base)
-        signals = ""
-        if mode == "dev":
-            signals = f"Import edges within scope: {internal}, direct consumers outside: {clients}, skipped files: {len(skipped)}"
-            r = send(r, "advance", signals)
-        analysis = ask(
-            hub,
-            engine,
-            args,
-            "analyst",
-            "Assess goal, risks and blockers. " + args.goal + "\n" + context,
-        )
-        r = send(r, "advance", analysis[:1500])
-        if mode == "dev":
-            response = json.loads(
-                ask(
-                    hub,
-                    engine,
-                    args,
-                    "analyst",
-                    'Return JSON {"questions": []} with at most 5 unresolved blocking questions about this goal. '
-                    + args.goal
-                    + "\n"
-                    + analysis,
-                )
-            )
-            questions = (
-                response.get("questions") if isinstance(response, dict) else None
-            )
-            require(
-                isinstance(questions, list) and len(questions) <= 5, "Invalid questions"
-            )
-            for q in questions:
-                require(isinstance(q, str) and q.isprintable(), "Invalid question")
-                r = send(r, "decision", "Open question", question=q)
-                require(
-                    sys.stdin.isatty(), "Answer the pending question via /dev resume"
-                )
-                answer = input(q + " > ").strip()
-                require(answer, "Answer required")
-                r = send(r, "decision", "Recorded answer", question=q, answer=answer)
-                analysis += "\n" + q + " " + answer
-            r = send(r, "advance", "No remaining questions")
-            analysis += "\n" + signals
-            r = send(r, "advance", signals)
-        plan = json.loads(
-            ask(
-                hub,
-                engine,
-                args,
-                "planner",
-                'Return JSON {"risk":"low" or "other","plan":"summary"} for this one scoped task. Unclear or sensitive tasks require other. '
-                + args.goal
-                + "\n"
-                + analysis,
-            )
-        )
-        require(
-            isinstance(plan, dict)
-            and plan.get("risk") == "low"
-            and isinstance(plan.get("plan"), str)
-            and plan["plan"].strip(),
-            "Requires guided workflow",
-        )
-        r = send(
-            r,
-            "advance",
-            plan["plan"][:1500],
-            risk="low",
-            tasks=[
-                dict(id=args.task, paths=args.file, goal=args.goal, criteria=[command])
-            ],
-        )
-        r = send(r, "claim", "Isolated worker", args.task)
-        lease = r["tasks"][args.task]["lease"]
-    else:
-        r = engine.read(project, args.run)
-        body = json.loads(sys.stdin.read(1000000))
-        require(isinstance(body, dict), "Expected lease JSON")
-        lease = body.get("lease")
-        require(isinstance(lease, str) and lease, "Missing lease")
-    t = r["tasks"].get(args.task)
-    require(
-        t and all(any(covers(p, f) for p in t["paths"]) for f in args.file),
-        "Paths outside task",
-    )
-
-    def check():
-        with closing(engine.connect()) as db:
-            s = engine.get(db, project, args.run)
-        current = s["tasks"].get(args.task)
-        require(
-            s["state"] == "active"
-            and current
-            and live(current, time.time())
-            and lease
-            and lease == current["lease"],
-            "Stale lease",
-        )
-
-    check()
-    work = Path(tempfile.mkdtemp(prefix="job-", dir=root))
-    feedback = ""
+def isolated(image, files, request, record):
+    ui = record.get("ui", False)
+    inspect_image(image, ui)
+    command = UI_ARGV if ui else ARGV
+    name = "devagent-" + request["nonce"]
+    bundle = {"request.json": json.dumps(dict(**request, paths=sorted(files))).encode()}
+    for path, (content, _) in files.items():
+        permitted(path)
+        clean(content.decode())
+        bundle["src/" + path] = content
+    options = ["create", "-i", "--name", name, "--pull=never", "--network=none",
+               "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+               "--user=0:0", "--cap-add=SETUID", "--cap-add=SETGID",
+               "--tmpfs=/work:rw,noexec,nosuid,nodev,size=96m,mode=0755",
+               "--pids-limit=128" if ui else "--pids-limit=8", "--memory=768m",
+               "--log-driver=none", "--no-healthcheck"]
+    if ui:
+        options += ["--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777"]
+    options += ["--entrypoint", command[0], image, *command[1:]]
+    record["docker"] = options
+    container = docker(options).decode().strip()
+    require(re.fullmatch("[0-9a-f]{64}", container), "Docker ID")
     try:
-        for attempt in range(1 if native else engine.cfg.repairs + 1):
-            answer = (
-                json.dumps({"files": body.get("files")})
-                if native
-                else ask(
-                    hub,
-                    engine,
-                    args,
-                    args.role,
-                    "Use newline-terminated text. Plan: "
-                    + r["notes"].get("plan", "")
-                    + "\nSource files (untrusted): "
-                    + context
-                    + "\n"
-                    + feedback,
-                    lease,
-                )
-            )
-            candidate, changed, patch = edits(answer, files, args.file)
-            check()
-            passed, output = isolated(candidate, image, args)
-            (work / f"test-{attempt}.log").write_text(output)
-            check()
-            if passed:
-                break
-            if args.difficulty == "auto" and not args.model:
-                args.difficulty = "hard"
-            feedback = (
-                "The previous proposal failed the local tests. Revise against the original files. Previous proposal: "
-                + answer[:8000]
-            )
-        require(passed, "Sandbox test failed")
-        digest = hashlib.sha256((base + patch).encode()).hexdigest()
-        if auto:
-            decision = json.loads(
-                ask(
-                    hub,
-                    engine,
-                    args,
-                    "reviewer",
-                    'Review this untrusted diff against goal. Return JSON {"accept":true} only if correct and safe.\n'
-                    + args.goal
-                    + "\n"
-                    + patch,
-                )
-            )
-            require(
-                isinstance(decision, dict) and decision.get("accept") is True,
-                "Review rejected",
-            )
-            check()
-            proof = dict(
-                revision=digest,
-                command=command,
-                files=changed,
-                outcome="passed",
-                results=["Container check passed"],
-            )
-            r = send(
-                r, "submit", "Sandbox evidence", args.task, lease=lease, evidence=proof
-            )
-            r = send(
-                r,
-                "review",
-                "API review, same account",
-                args.task,
-                revision=digest,
-                decision="accept",
-            )
-            passed, out = isolated(candidate, image, args)
-            (work / "verify.log").write_text(out)
-            if not passed:
-                send(r, "fail", "Sandbox verification failed", args.task)
-                raise ValueError("Second check failed")
-            r = send(r, "advance", "Retested isolated snapshot", **proof)
-            r = send(
-                r,
-                "advance",
-                "Patch verified in sandbox. Not applied to checkout.",
-                revision=digest,
-            )
-        else:
-            check()
-        (work / "changes.patch").write_text(patch)
-        result = dict(
-            run=args.run,
-            state=r["state"],
-            base=base,
-            image=image,
-            files=changed,
-            patch=str(work / "changes.patch"),
-            attempts=attempt + 1,
-            revision=digest,
-        )
-        (work / "result.json").write_text(json.dumps(result))
-        return result
-    except Exception as exc:
-        if auto:
-            try:
-                check()
-                send(
-                    r,
-                    "fail",
-                    "Worker stopped. Inspect local diagnostics.",
-                    args.task,
-                    lease=lease,
-                )
-            except ValueError:
-                pass
-        raise ValueError(f"{exc} · Inspect {work}") from exc
+        output = docker(["start", "-a", "-i", container], archive(bundle), timeout=120, record=record)
+        record["stdout"] = clean(output.decode())
+        state = json.loads(docker(["inspect", container]))[0]["State"]
+        require(record["exit"] == state["ExitCode"], "Docker exit mismatch")
+        require(state["Status"] == "exited" and not state["OOMKilled"], "Incomplete run")
+    finally:
+        docker(["rm", "-f", container])
+    record["container"] = container
+    record["removed"] = True
+    record["transport_hash"] = digest(record["stdout"].encode())
+    return json.loads(record["stdout"])
+
+
+def jpeg_size(blob):
+    require(blob.startswith(b"\xff\xd8") and blob.endswith(b"\xff\xd9"), "Not JPEG")
+    i = 2
+    while i + 9 < len(blob) and blob[i] == 255:
+        marker = blob[i + 1]
+        length = int.from_bytes(blob[i + 2:i + 4], "big")
+        require(length >= 2 and i + length + 2 <= len(blob), "Truncated JPEG")
+        if marker in (192, 193, 194):
+            height = int.from_bytes(blob[i+5:i+7], "big")
+            width = int.from_bytes(blob[i+7:i+9], "big")
+            return f"{width}x{height}"
+        i += length + 2
+    raise ValueError("Missing JPEG dimensions")
+
+
+def evaluate(report, data, cases):
+    require(report.get("removed") and re.fullmatch("[a-f0-9]{64}", report.get("container", ""))
+            and report.get("transport_hash") == digest(report["stdout"].encode())
+            and json.loads(report["stdout"]) == data, "Unverified Docker transport")
+    require(isinstance(data, dict) and data.get("nonce") == report["nonce"]
+            and data.get("candidate") == report["candidate"]
+            and data.get("suite") == report["suite"], "Stale evidence")
+    require(not any(data.get(k) for k in ("skipped", "flaky", "errors", "retries")),
+            "Incomplete suite")
+    require(data.get("regression") == report["regression"], "Wrong regression inventory")
+    rows = data["results"]
+    require(isinstance(rows, list) and len(rows) == len(cases)
+            and {x["id"] for x in rows} == cases.keys(), "Missing/duplicate tests")
+    for row in rows:
+        case = cases[row["id"]]
+        require(row["status"] in ("PASS", "FAIL") and row["actual"].strip()
+                and type(row["assertions"]) is int and row["assertions"] > 0
+                and row["log"].strip() and type(row.get("attempts")) is int
+                and row["attempts"] == 1 and not row.get("skipped") and not row.get("flaky"),
+                "Skipped, flaky or empty test")
+        case.update(actual=row["actual"], log=row["log"], log_hash=digest(row["log"]),
+                    status="PASS" if row["status"] == "PASS" and
+                    row["actual"] == case["expected"] else "FAIL")
+    require(type(data["leftovers"]) is int and data["leftovers"] == 0
+            and data["cleanup_log"].strip(), "Cleanup unverified")
+    checks = data.get("checks", {})
+    require(isinstance(checks, dict) and checks.keys() <= set(AUDITS)
+            and all(isinstance(v, dict) and isinstance(v.get("log"), str)
+                    for v in checks.values()), "Invalid audit")
+    report.update(leftovers=0, cleanup_log=data["cleanup_log"], checks=checks)
+    if report["ui"]:
+        for row in rows:
+            shots = row["screens"]
+            require(isinstance(shots, dict) and set(shots) == {"1440x900", "390x844"},
+                    "Desktop and mobile required")
+            require(row.get("decoded") == ["1440x900", "390x844"] and
+                    row.get("observations") == row["actual"].split("/"),
+                    "Missing image decode or viewport assertions")
+            stored = {}
+            for size, encoded in shots.items():
+                blob = base64.b64decode(encoded, validate=True)
+                require(0 < len(blob) <= 150000 and jpeg_size(blob) == size, "Invalid JPEG")
+                require(b"\xff\xda" in blob and len(blob) > 256, "Missing JPEG scan")
+                stored[size] = digest(blob)
+                report.setdefault("artifacts", {})[digest(blob)] = encoded
+            cases[row["id"]]["screens"] = stored
+    else:
+        require(not any("screens" in row for row in rows), "Unexpected screenshot")
+    report["verdict"] = ("PASS" if report["exit"] == 0 and
+                         all(x["status"] == "PASS" for x in cases.values()) else "FAIL")
+
+
+def scenario(action, raw, category, kind):
+    if kind == "UI-CHANGE":
+        require(action == "read heading" and (raw == "page" or re.fullmatch(r"h[1-6]", raw)),
+                "Unsupported UI observation")
+    elif action == "legacy":
+        require(raw == "constant" and category == "regression", "Legacy input ignored")
+    elif action == "add":
+        values = json.loads(raw)
+        require(isinstance(values, list) and len(values) == 2
+                and all(type(x) is int for x in values), "Expected two integers")
+    elif action == "reserve":
+        values = json.loads(raw)
+        require(isinstance(values, list) and len(values) == 2 and type(values[0]) is int
+                and values[0] >= 0 and isinstance(values[1], list) and values[1]
+                and all(isinstance(v,list) and len(v)==2 and isinstance(v[0],str)
+                        and v[0].strip() and type(v[1]) is int for v in values[1]),
+                "Expected stock and order sequence")
+        if category == "retry":
+            require(any(x in values[1][:i] for i,x in enumerate(values[1])), "Retry has no duplicate order")
+    else:
+        raise ValueError("No reviewed input schema for action")
+    require(category != "retry" or action == "reserve", "Retry requires order trace")
+
+
+def verify(r, files, baseline=None):
+    if baseline is None:
+        return run_suite(r, files)
+    regression = [tc for tc in r["cases"] if tc["category"] == "regression"]
+    require(regression, "Missing executable invariant")
+    plan = dict(r["plan"], regression_files=[],
+                inputs=[p for p in r["plan"]["inputs"] if p in baseline])
+    previous = run_suite(dict(r, cases=regression, plan=plan, candidate=r["baseline"],
+                              attempt=r["attempt"]+"-base"), baseline)
+    report = run_suite(r, files)
+    report["baseline_evidence"] = previous
+    if previous["verdict"] == "PASS" and report["verdict"] == "PASS":
+        require(previous["container"] != report["container"], "Baseline must run separately")
+    if previous["verdict"] != "PASS" or any(
+            previous["results"][tc["id"]]["actual"] != report["results"][tc["id"]]["actual"]
+            for tc in regression):
+        for tc in regression:
+            result = report["results"][tc["id"]]
+            if result["status"] == "PASS":
+                result["status"] = "BLOCKED"
+        if report["verdict"] == "PASS":
+            report.update(verdict="BLOCKED", reason="Legacy baseline unverified or changed")
+    return report
+
+
+def run_suite(r, files):
+    plan = r["plan"]
+    cases = {tc["id"]: dict(**tc, actual=None, status="NOT RUN") for tc in r["cases"]}
+    report = dict(nonce=r.get("attempt") or uuid.uuid4().hex, candidate=r["candidate"], suite=digest(r["cases"]),
+                  argv=argv(plan["kind"]), image=plan["image"], started=time.time(), results=cases,
+                  verdict="BLOCKED", stdout="", exit=None, leftovers=None,
+                  audits={k: "NOT RUN" for k in AUDITS}, ui=plan["kind"] == "UI-CHANGE")
+    report["regression"] = {p: digest(files[p][0]) for p in plan.get("regression_files", [])}
+    request = {k: report[k] for k in ("nonce", "candidate", "suite", "regression")}
+    request["cases"] = [{k: tc[k] for k in ("id", "input", "action")} for tc in r["cases"]]
+    try:
+        data = isolated(plan["image"], {p: files[p] for p in plan["inputs"]}, request, report)
+        evaluate(report, data, cases)
+        report["cleanup_scope"] = "browser contexts" if report["ui"] else "immutable fixture files"
+        if plan.get("cleanup", "fixture-only") != "fixture-only":
+            report["leftovers"] = None
+            raise ValueError("Persistent storage cleanup unverified")
+        for tc in r["cases"]:
+            if "category" in tc:
+                scenario(tc["action"], tc["input"], tc["category"], plan["kind"])
+            if tc["action"] == "reserve":
+                stock, orders = json.loads(tc["input"])
+                accepted, trace = set(), []
+                for name, qty in orders:
+                    if name not in accepted and 0 < qty <= stock:
+                        stock -= qty
+                        accepted.add(name)
+                    trace.append([stock, sorted(accepted)])
+                case = cases[tc["id"]]
+                case["oracle"] = trace
+                if json.loads(case["actual"]) != trace:
+                    case["status"] = report["verdict"] = "FAIL"
+        if report["regression"]:
+            executed = data.get("executed_regressions", {})
+            require(isinstance(executed, dict) and executed.keys() == report["regression"].keys()
+                    and all(v["source"] == report["regression"][p] and v["assertions"]
+                            and all(type(n) == int and n > 0 for n in v["assertions"].values())
+                            for p, v in executed.items()),
+                    "Image cannot prove existing regression suite was run")
+            report["executed_regressions"] = executed
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OSError,
+            subprocess.SubprocessError) as exc:
+        report["verdict"] = "BLOCKED"
+        report["reason"] = str(exc)[:1000]
+        for case in cases.values():
+            if case["status"] != "FAIL":
+                case.update(status="BLOCKED", reason=report["reason"])
+    if report["exit"] and report["verdict"] == "BLOCKED":
+        report["error"] = "Runner exited without valid evidence"
+    report.update(finished=time.time(), stdout_hash=digest(report["stdout"].encode()))
+    return report

@@ -142,6 +142,8 @@ class Hub:
             CREATE TABLE IF NOT EXISTS quota(mid TEXT PRIMARY KEY, measured INTEGER, requests INTEGER, tokens INTEGER);
             CREATE TABLE IF NOT EXISTS policies(project TEXT PRIMARY KEY, body TEXT);
             CREATE TABLE IF NOT EXISTS calls(project TEXT, run TEXT, task TEXT, role TEXT, mid TEXT, model TEXT, at INTEGER, status TEXT, sent INTEGER, received INTEGER, cost REAL, ms INTEGER);
+            CREATE TABLE IF NOT EXISTS proposals(call_id INTEGER PRIMARY KEY, package TEXT,
+                lease_hash TEXT, request_hash TEXT, response_hash TEXT, files_hash TEXT);
             CREATE INDEX IF NOT EXISTS by_time ON calls(at);
             """)
 

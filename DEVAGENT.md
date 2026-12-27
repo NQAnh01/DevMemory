@@ -4,7 +4,7 @@ Chọn Standalone để điều phối trên máy cá nhân hoặc MCP để dù
 
 ## Antigravity Standalone
 
-Cần Git, Bash, Python 3.11+ và venv hoặc uv trên Linux/macOS. Dừng các worker đang chạy rồi cài một lần từ repo DevMemory trên branch `feature/agents`.
+Cần Bash, Python 3.11+ và venv hoặc uv trên Linux/macOS. Dừng các worker đang chạy rồi cài một lần từ repo DevMemory trên branch `feature/agents`.
 
 ```bash
 ./devagent.sh install
@@ -22,101 +22,106 @@ Mở lại terminal và IDE. Gõ `/dev` để xem menu, hoặc nói yêu cầu t
 | `/dev-status` | Tiến độ, lịch sử, usage hoặc tiếp tục phiên |
 | `/dev-settings` | Xem cấu hình và hướng dẫn mở cài đặt terminal |
 
-Tất cả mode cũ còn dùng được dưới dạng `/dev fix`, `/dev sandbox`, `/dev resume ID`, v.v. Những alias như `/dev-fix` đã được thu gọn. Workflow riêng đã sửa được giữ nguyên nên danh sách thực tế có thể dài hơn.
+Dùng `/dev fix` hoặc `/dev resume ID`. Sandbox tự chạy cũ đã dừng. Những alias như `/dev-fix` đã được thu gọn. Workflow riêng đã sửa được giữ nguyên nên danh sách thực tế có thể dài hơn.
 
-### Terminal và chạy nền
+### Standalone v3 · nâng cấp và giới hạn
 
-- `devagent` mở dashboard tự cập nhật. Ctrl+C chỉ đóng màn hình theo dõi.
-- `devagent settings` mở cài đặt dạng chữ trong dự án hiện tại. Native dùng AI trong IDE. Thêm model qua mục 4 trước khi bật Hybrid miễn phí hoặc cấu hình riêng từng vai trò. Mục 5 gán nhanh một model API cho bốn vai trò cần cho lệnh run. Không nhập khóa trong chat. Dùng keyring hoặc biến môi trường.
-- `devagent update` cập nhật từ bản clone đã cài, cần giữ nguyên vị trí clone và branch feature/agents sạch. Nếu di chuyển repo, chạy lại lệnh cài. Luôn đợi các job kết thúc trước khi cập nhật.
-- `devagent run "Sửa phép cộng" --background --file calc.py --test python -m unittest discover -s tests` chạy một task nền, cần Git sạch, Docker, image và các model API đã cấu hình như phần dưới. `devagent jobs` xem kết quả và đường dẫn log. Mỗi task có tiến trình riêng tự thoát. Nếu cần hỏi thêm, chế độ nền không có stdin và sẽ dừng, xem log để tiếp tục trong IDE. Không tự khởi động lại sau reboot. Giữ log riêng vì có thể chứa thông tin dự án.
+Chỉ dùng từ repo DevMemory sau khi tự review và cập nhật source. Dừng worker cũ, chạy
+`./devagent.sh install --dry-run`, kiểm tra danh sách tích hợp global bị ảnh hưởng rồi
+`./devagent.sh install` nếu đồng ý. Muốn giữ các tích hợp khác, dùng đường cài riêng ở trên.
+Không còn tự pull qua update. Giữ bản sao ~/.devagent/data và manifest trước khi nâng cấp.
+Phiên cũ xem được qua status/history tại đúng root, không tái sử dụng lease hoặc phê duyệt cũ.
+Không sửa DB bằng tay. Không tự cài, bật model, gọi API hay release từ workflow.
 
-- Workflow toàn cục ở `~/.gemini/antigravity/global_workflows/dev.md` và `~/.gemini/config/workflows/dev.md` để hỗ trợ các bố cục cấu hình khác nhau. Nếu thiếu lệnh, kiểm tra mục Workflows → Global trong IDE và xung đột với workflow cùng tên của project. Có thể yêu cầu IDE đọc trực tiếp `~/.devagent/skills/dev/SKILL.md` với chế độ Standalone.
-- Runtime và skills được sao chép vào `~/.devagent`. Không cần kích hoạt venv trong từng project. Kiểm tra từ terminal bằng `~/.devagent/bin/devagent status`. IDE vẫn cần quyền đọc thư mục này và chạy lệnh. Việc phân công subagent phụ thuộc khả năng và quyền của IDE.
-- SQLite lưu phiên ở `~/.devagent/data/workflow.db`, phân biệt theo đường dẫn gốc Git đã chuẩn hóa hoặc thư mục hiện tại nếu không dùng Git. Đổi đường dẫn hay worktree sẽ tạo phạm vi khác. Không đồng bộ lịch sử với server. Chỉ lưu tóm tắt kỹ thuật không chứa bí mật. Mục usage đo JSON theo cl100k_base, không thể hiện số token Gemini tính vào gói Pro.
-- Khi cần duyệt, đọc kỹ kế hoạch và chạy `~/.devagent/bin/devagent approve ID VERSION` trong terminal tại dự án. Nếu cần review thủ công, kiểm tra diff và test rồi chạy `~/.devagent/bin/devagent review ID VERSION TASK accept` hoặc thay `accept` bằng `reject`. Quay lại chat với `/dev resume ID`. Đây là xác nhận trên cùng tài khoản máy. Dùng MCP nếu cần xác thực người duyệt độc lập.
-- Chạy lại lệnh install để cập nhật. Nếu gặp file tự sửa, trình cài giữ nguyên và báo đường dẫn để bạn đối chiếu. Gỡ riêng bằng `python3.12 scripts/ai_hub.py uninstall --agent standalone`. Dữ liệu, venv và file tự sửa được giữ lại.
+Mở terminal tại root đã chọn hoặc đặt `devagent --root /absolute/path` trước lệnh con.
+Không dò repo cha. Project không có Git vẫn chạy được workflow. Với repo Git thông thường,
+dùng `devagent local status`, `local diff`, `local staged`, `local history`. Không có
+đường truyền lệnh Git tùy ý. Tự review và tự commit/push. Không có quyền thay branch,
+merge hoặc phát hành. Chỉ dùng với máy, project, image và cấu hình Git tin cậy.
+Các lệnh không kiểm soát plugin IDE, terminal khác hay tiến trình cùng tài khoản.
 
-### Dọn AI Hub cũ và cài lại Standalone
+### Nâng cấp V3.3
 
-Dùng khi muốn bỏ các tích hợp AI Hub global cũ cho Claude Code, Codex và Antigravity. Nếu chỉ cần cập nhật Standalone, dùng lệnh install ở trên. Đóng các phiên DevAgent, dashboard và Model Hub trước khi cài lại. Chạy bằng tài khoản thường trong Bash tại repo DevMemory.
+Dùng protocol 6. Dựng lại cả hai image offline trước khi chạy. Mỗi nhận định discovery trỏ đến chỉ số facts từ 0. Khi mở lại, nêu lý do
+và trích dẫn dòng mới liên quan. Mỗi AC chỉ có một loại coverage và một scenario riêng.
+Gắn invariants cho từng AC regression. Phân loại cả test gián tiếp bằng regression_files
+hoặc excluded_tests kèm lý do duyệt. Chỉ chọn cleanup=fixture-only với fixture không lưu
+dữ liệu bền. Chạy case regression trên snapshot gốc và candidate ở hai container riêng.
+Runner mẫu nhận add (hai số nguyên), legacy (constant), reserve (tồn ban đầu và dãy đơn)
+và read heading (h1 đến h6). Retry chỉ hỗ trợ reserve với đơn lặp trong bộ nhớ.
+Kiểm tra DB hoặc hành vi khác cần adapter đã kiểm chứng, thiếu thì BLOCKED.
+Unittest mẫu chỉ nhận dạng trực tiếp self.assertEqual(hàm_dự_án(...), hằng_số)
+trên một dòng. Kiểm tra cấu hình runner tĩnh, tự đối chiếu đường dẫn động trước khi duyệt.
+Bộ lọc bảo thủ có thể chặn cả sửa đổi hợp lệ về nhánh, lời gọi hoặc định dạng. Dừng để
+review thủ công. Xác nhận local không xác thực danh tính. Policy independent chặn từ approve.
+Tránh ghi đồng thời khi apply/stage vì khóa thư mục chỉ phối hợp các CLI cùng tuân thủ.
+Sau khi ghi bị ngắt, kiểm tra status, diff, staged và nội dung thực trước khi tự chạy
+devagent local reconcile-write ID VERSION. Lệnh này ghi nhận đã đối soát, không tự ghi lại hay hoàn tác.
 
-```bash
-source ./start.sh
-python scripts/reinstall_standalone.py --dry-run
-python scripts/reinstall_standalone.py
-source ./stop.sh
-~/.devagent/bin/devagent menu
-```
 
-Bước xem trước không thay đổi cấu hình. Lệnh cài sao lưu các mục sẽ thay đổi, manifest và venv Standalone vào thư mục riêng trong `~/.config/ai-hub/backups/`. Mỗi bản có `paths.json` và cây `home/` tương ứng với thư mục người dùng. Cần đủ chỗ cho bản sao và môi trường mới. Khi cài hoặc kiểm tra lỗi, script thử khôi phục các mục đã thay đổi từ bản sao. Nếu máy mất điện, dùng cây backup để phục hồi thủ công.
+Run giao thức cũ chỉ để đọc. Giữ dữ liệu cũ, tạo run mới và duyệt lại trước khi ghi.
+Nếu QA bị ngắt, kiểm tra container trước khi người dùng chạy `devagent reconcile ID VERSION`.
+Chạy lại toàn bộ QA sau đối soát. Chỉ adapter Python mẫu hỗ trợ regression unittest phù hợp.
+Thiếu adapter, bằng chứng audit hoặc xác thực reviewer độc lập theo policy thì BLOCKED.
 
-Script nhận diện skill và rule bằng manifest hoặc nội dung khớp bản phân phối. Giữ các skill cũ đã tự sửa. Trong `GEMINI.md` và `AGENTS.md` global, chỉ xóa khối có dấu AI Hub. Nếu gặp file riêng trùng đích Standalone, script dừng để bạn kiểm tra. Không dọn cấu hình trong repo, dữ liệu `~/.devagent/data/` hay khóa API. Khởi động lại Antigravity sau khi cài.
+### Ví dụ ba phase
 
-### Theo dõi tiến độ
+1. `devagent start guided "Sửa phép cộng"`, `devagent impact calc.py`, `devagent status ID`.
+   Đọc quy tắc, luồng lạ, caller, hợp đồng, regression. impact phân tích tĩnh có giới hạn,
+   gồm PHP use App và alias @/ phổ biến. Cần tự kiểm cạnh động, route, DB, job và API.
+   Gửi JSON qua stdin của `devagent submit ID`. Xem [giao thức](skills/dev/references/standalone.md)
+   và [mẫu plan + case](skills/dev/references/isolation.md). Gửi context kể cả khi không có câu hỏi. Gate 1 đối chiếu trích dẫn và chặn frontier mở. Gate 2
+   khóa intent, quyết định, AC, vùng, danh sách input và image. Người dùng kiểm tra source,
+   tính đầy đủ và đúng ngữ nghĩa, rồi tự chạy `devagent approve ID VERSION` và nhập cụm xác nhận.
+   Quick cũng qua cả hai cổng. Không nhận run --background hay sandbox kiểu cũ.
+2. Claim đúng task, nộp nội dung file và TC từng AC qua submit. Không tự format, sửa legacy
+   hoặc tự ý đổi kiến trúc. `devagent dashboard ID` hiển thị đường dẫn báo cáo và version.
+   Trạng thái trong SQLite, bản xuất dưới ~/.devagent/reports. Mỗi file có một vùng liên tiếp.
+   Không hỗ trợ tự xóa, đổi tên, đổi mode hay liên kết. Snapshot tối đa 20.000 file và 64 MiB,
+   bỏ qua đường dẫn ẩn, vendor, node_modules, venv và tên nhạy cảm theo hub/snapshot.py.
+   Kiểm danh sách inputs để không chuyển bí mật vào Docker. Không dùng hash để suy ra đúng nghiệp vụ.
+3. Chạy `devagent qa ID VERSION`. Đọc QA_REPORT.md, stdout.log, thay đổi và ảnh nếu có.
+   Khi lỗi, dừng. Chỉ người dùng chạy `devagent repair ID VERSION TASK` để quay lại code,
+   giữ nguyên TC và chạy lại tất cả. Khi có bằng chứng, `devagent review ID VERSION TASK accept`
+   hoặc reject duyệt toàn bộ candidate từ terminal, kèm bằng chứng audit và lý do N/A.
+   Nhập review kèm receipt của lần QA, không dùng candidate. Đây là xác nhận local, không chứng thực danh tính độc lập. Nếu chính sách cần người duyệt
+   riêng mà chưa có, dừng. Review không tự ghi file hay stage.
 
-Gõ `/dev status` hoặc `/dev dashboard` để xem bảng của phiên có sự kiện mới nhất trong project. Thêm ID đầy đủ để chọn một phiên cụ thể. Workflow yêu cầu IDE gửi ảnh chụp trạng thái dạng văn bản khi chuyển bước. Khả năng hiển thị giữa lượt phụ thuộc IDE.
+Sau duyệt, tùy chọn thủ công `devagent local apply ID VERSION` kiểm baseline rồi áp dụng
+file text đủ điều kiện. `devagent local stage ID VERSION` tách riêng và từ chối khi đường dẫn
+đích đã có thay đổi staged hoặc nội dung cũ lệch index. Dừng các editor tự ghi trong lúc áp dụng.
+Không hỗ trợ worktree liên kết, filter ngoài, tên đặc biệt hoặc mode lạ cho đường này.
+Nếu bị chặn, giữ nguyên việc đang làm, soát proposal.json và changes.txt thủ công.
+Khi gián đoạn, đối chiếu ID, version, hash và lịch sử. Nếu lease mất, người dùng xác nhận
+`devagent release ID VERSION TASK`. Khi xung đột mới xuất hiện dùng reopen kèm bằng chứng.
+Không tự gửi lại khi chưa rõ kết quả. Không ghi nhận QA dang dở là thành công.
 
-Để theo dõi liên tục, mở terminal tại project và chạy trước khi gửi yêu cầu.
+### Docker QA và bằng chứng
 
-```sh
-~/.devagent/bin/devagent dashboard --watch
-```
+Cần Docker Linux local qua /var/run/docker.sock, image ID sha256 đã rà soát, không pull,
+không mount host, không mạng ngoài, hạ quyền trước khi đọc source trong adapter.
+Chỉ dùng image tin cậy không chứa thông tin đăng nhập, Git hoặc công cụ publish, không
+volume, env hay healthcheck. Nhãn và digest dùng nhận diện, không chứng nhận an toàn.
+Không nạp mã không tin cậy vào cùng interpreter với checker có đặc quyền. Nếu chưa có
+adapter phù hợp, báo BLOCKED. Không dùng shell test tùy ý hoặc lệnh do worker đề xuất.
 
-Dùng `dashboard ID --watch` để cố định phiên. Nhấn Ctrl+C chỉ dừng theo dõi. Bảng kiểm tra mỗi giây, không ghi thêm sự kiện hoặc token usage. Branch là nhánh hiện tại. Mode là luồng thực tế sau khi tự chọn. Progress tính theo số bước đã hoàn tất. Workers đếm task có lease còn hạn, không xác nhận số tiến trình AI. Running là trạng thái đã lưu, không phải tín hiệu IDE còn kết nối.
+- FUNC-ONLY dùng nhãn devagent.qa=1, Python 3 tại /usr/bin/python3, libseccomp và /qa.py.
+  Controller gọi observe(case) trong tiến trình con bị khóa exec và fork. Controller thu actual, đối chiếu ở host. Dựng lại image cũ trước khi chạy. UI-CHANGE dùng devagent.qa=playwright với
+  /usr/bin/node, /ui.js và trình duyệt nội bộ. Driver duyệt trước có thể tạo tiến trình
+  trình duyệt. Không dùng image UI để chạy shell, plugin hoặc build script từ project.
+- /work/src chỉ gồm input đã duyệt. /work/request.json ghi nonce, candidate, suite và case.
+  Trả đúng một JSON stdout, echo ba định danh, results cho từng ID kèm actual dạng chuỗi,
+  status, assertions dương, attempts=1 và log. Cần leftovers=0 và cleanup_log có căn cứ.
+  UI thêm screens theo từng case với JPEG base64 1440x900 và 390x844, mỗi ảnh ≤150.000 byte.
+  Không chấp nhận skip, retry ngầm, lệch hash, stdout rỗng hoặc thiếu case.
+- Ví dụ offline kiểm phép cộng, tồn kho tuần tự và tiêu đề HTML tĩnh, không thay suite thật.
+  Trên Debian amd64 đủ thành phần cục bộ, chạy từ DevMemory:
 
-### Menu và lệnh gợi ý
-
-Các ví dụ viết tắt `devagent` tương ứng với `~/.devagent/bin/devagent`.
-
-Gõ `/dev` hoặc `/dev help` để IDE hiển thị 5 lựa chọn từ `devagent menu` kèm gợi ý theo Git và phiên đang mở. Trả lời bằng số trong cùng chat. Dropdown phụ thuộc IDE.
-
-### Code và chạy test cách ly
-
-Cần Git sạch có commit, Docker daemon khả dụng và image Linux đáng tin cậy có /bin/sh, tar và sẵn dependencies của project. Cài image một lần trước khi dùng. Ví dụ Python chỉ dùng thư viện chuẩn:
-
-```sh
-docker pull python:3.12-slim
-~/.devagent/bin/devagent menu
-```
-
-Trong chat thử `/dev sandbox Sửa hàm cộng trong calc.py. Chạy python -m unittest discover -s tests bằng python:3.12-slim. Dùng Native IDE.` Thay tên file và lệnh test cho đúng dự án. Không gửi lệnh test do model tự nghĩ ra nếu chưa kiểm tra. Chọn một bộ test đáng tin cậy ngoài phạm vi chỉnh sửa.
-
-Trong bước execute, IDE dùng CLI sau khi claim. Ví dụ giao một task cho coding worker đã cấu hình trong Model Hub:
-
-```sh
-~/.devagent/bin/devagent sandbox RUN_ID --task T1 --file calc.py \\
-  --image python:3.12-slim --test python -m unittest discover -s tests <<'JSON'
-{"lease":"LEASE_FROM_CLAIM"}
-JSON
-```
-
-Thêm `--native` trước `--test` để IDE tự viết nội dung, gửi qua stdin dạng `{"lease":"…","files":{"calc.py":"def add(x,y): return x+y\\n"}}`. Cách này không gọi API ngoài. Worker remote nhận toàn bộ nội dung file được chỉ định, kế hoạch, mục tiêu và tiêu chí. Chỉ dùng khi được phép gửi các dữ liệu này. Mỗi `--file` là một file văn bản kết thúc bằng xuống dòng, có thể thêm mới, không xóa hoặc đổi tên. Tổng context của các file dưới 40.000 ký tự. Không truyền key qua tham số, lệnh hoặc brief.
-
-Worker tạo bản sửa trong bộ nhớ và chép bản Git đã sửa vào tmpfs của container mới. Không gắn thư mục host, không cấp quyền root, không có mạng, tối đa 1 CPU, 512 MiB RAM và 128 tiến trình. Giới hạn snapshot Git 128 MiB, log 2 MB/lượt và thời gian mặc định 120 giây/lượt. Bỏ qua symlink, submodule, file bị loại khỏi git archive và một số tên file nhạy cảm. Không có cơ chế quét bí mật nào bảo đảm tuyệt đối. Docker dùng chung kernel với host. Chỉ dùng image đáng tin cậy. Không tự chạy test trên host nếu thiếu Docker.
-
-Khi test lỗi, coding worker có thể thử lại tối đa 2 lần với model khó đã gán nếu dùng auto. Không gửi log test tự động cho API. Native chỉ chạy một lần cho mỗi đề xuất. `sandbox` kiểm tra lease và trả về patch riêng, không đóng task, không thay đổi checkout. IDE cần review, áp dụng đúng scope nếu được phép và hoàn thành các bước evidence như bình thường. Chi tiết trong [hướng dẫn worker](skills/dev/references/isolation.md).
-
-### Chạy không cần IDE
-
-Cấu hình Hybrid trong dự án, gán model API cho Analyst, Planner, Reviewer và Developer. Không cần mở UI liên tục. Ví dụ với một task rủi ro thấp:
-
-```sh
-~/.devagent/bin/devagent run "Sửa phép cộng" --mode dev \\
-  --file calc.py --image python:3.12-slim \\
-  --test python -m unittest discover -s tests
-```
-
-`--mode quick` là mặc định. `--mode dev` đi qua 9 bước, dùng đồ thị import và hỏi tại terminal nếu cần. Mỗi lượt giải quyết một task đã xác định phạm vi. Task rủi ro hoặc không rõ cần chuyển sang guided. Đặt mọi tùy chọn trước `--test`, lặp `--file` để thêm file. Dùng `--free-only` để tránh model được khai trả phí. Cần kiểm tra giá với nhà cung cấp. Xem trạng thái bằng `dashboard --watch` trong terminal khác.
-
-Sau khi review API chấp nhận và container mới kiểm tra lại, completed xác nhận patch đã qua lệnh kiểm tra trong sandbox. Không đồng nghĩa với đã merge, đã deploy hay người khác đã duyệt. Kiểm tra nội dung và log tại `~/.devagent/job-*/`, đối chiếu base với HEAD. Chỉ áp dụng patch đã review bằng `git apply --check /path/to/changes.patch` rồi `git apply /path/to/changes.patch`.
-
-### Phụ thuộc, quota, usage và đồng bộ
-
-- `devagent impact` xuất đồ thị tĩnh từ các file Git quản lý. `devagent impact app/workflow/engine.py` liệt kê import trực tiếp và file phụ thuộc bắc cầu. Hỗ trợ AST Python và import tương đối phổ biến JS/TS/JSX/TSX/Vue. Có thể bỏ sót alias, import động hoặc file lớn. Xem trường skipped. Không kết luận không có ảnh hưởng chỉ vì đồ thị trống.
-- Tab Provider hiển thị snapshot quota gần nhất nếu API trả header X-RateLimit-Remaining-Requests hoặc X-RateLimit-Remaining-Tokens. Đây là hạn mức theo cửa sổ của provider, không phải số dư thanh toán.
-- `devagent import-usage ID usage.json` nhập số liệu có sẵn từ IDE đã quy đổi sang mảng JSON, ví dụ `[{"run":"ID","event":"unique-1","phase":"analyze","input_tokens":100,"output_tokens":20}]`. Dùng số thực từ báo cáo gốc, mỗi sự kiện một lần, ID sự kiện duy nhất trong dự án. `devagent usage ID` tách host_imported, model_api và token JSON. Không thể tự xác định mức dùng Gemini Pro nếu IDE không cung cấp.
-- Để chia sẻ ghi chú giữa hai máy, chạy `devagent notes add "Quy ước đã kiểm tra"` rồi `devagent notes sync ~/Shared/DevAgent/project-A`. Trên máy kia vào đúng project và chạy sync với thư mục tương ứng do bạn đồng bộ qua ổ chia sẻ. `devagent notes list` đọc ghi chú. Chọn thư mục riêng cho từng project, chỉ dùng vị trí tin cậy. Đồng bộ hai chiều dạng thêm mới, ghi chú dạng văn bản rõ, không chia sẻ khóa, SQLite, lịch sử, lease hay tự động thực thi nội dung. Không đồng bộ xóa.
+~~~bash
+export DEVAGENT_QA_IMAGE=$(bash tests/standalone_qa/image.sh)
+export DEVAGENT_UI_IMAGE=$(bash tests/standalone_qa/ui-image.sh)
+python -m pytest -q tests/test_standalone.py tests/test_standalone_tools.py
+~~~
 
 ## Model Hub và Jev
 
@@ -140,16 +145,16 @@ Mở URL riêng được in trong terminal. UI chỉ lắng nghe trên 127.0.0.1
 |---|---|
 | Developer, Backend, Frontend | Chọn model miễn phí cho code dễ và model mạnh cho code khó. Gán cùng model cho cả hai cột nếu muốn cố định |
 | Explorer, Analyst, Architect, Planner, Splitter | Mỗi vai trò chỉ dùng một model. Jev không tham gia |
-| Test_writer, Tester, Reviewer, Verifier, Documentation | Mỗi vai trò chỉ dùng một model. IDE thực thi lệnh test thật và kiểm tra bằng chứng |
+| Test_writer, Tester, Reviewer, Verifier, Documentation | Mỗi vai trò chỉ dùng một model. QA Docker thực thi test và kiểm tra bằng chứng |
 | Điều phối và các ô Native IDE | IDE xử lý trực tiếp |
 
 ### Cách chọn model code
 
 - CLI chỉ gọi Jev khi Hybrid được bật, có hai model code khác nhau, đã nhận task với lease hợp lệ và không chỉ định thủ công. Jev nhận mục tiêu, tiêu chí, số đường dẫn, rủi ro và dấu hiệu phụ thuộc. Jev không nhận brief chứa code hay danh sách tên file. Giữ mục tiêu và tiêu chí không chứa bí mật.
-- Jev trả về easy hoặc hard. Khi độ tin cậy dưới 70%, không có Jev hoặc API quyết định lỗi, CLI dùng quy tắc cục bộ. Nhiều đường dẫn, quan hệ phụ thuộc hai chiều trong kế hoạch, hơn ba tiêu chí, yêu cầu review độc lập, rủi ro cao hoặc sửa lại được coi là khó. Jev không hạ mức với task rủi ro hoặc sửa lại. Đây là ước lượng từ kế hoạch và thông tin đầu vào, worker sandbox bổ sung tín hiệu liên kết import trực tiếp giữa các file được chọn.
+- Jev trả về easy hoặc hard. Khi độ tin cậy dưới 70%, không có Jev hoặc API quyết định lỗi, CLI dùng quy tắc cục bộ. Nhiều đường dẫn, quan hệ phụ thuộc hai chiều trong kế hoạch, hơn ba tiêu chí, yêu cầu review độc lập, rủi ro cao hoặc sửa lại được coi là khó. Jev không hạ mức với task rủi ro hoặc sửa lại. Đây là ước lượng từ kế hoạch và thông tin đầu vào, kiểm thêm liên kết import khi lập plan.
 - Khi code dễ, ưu tiên model đã đánh dấu miễn phí. Chỉ chuyển sang lựa chọn dự phòng khi chạm giới hạn RPM, HTTP 429 hoặc đang chờ quota. Vai trò cố định dừng nếu lỗi. Nếu không muốn dùng model trả phí, để ngân sách bằng 0 hoặc yêu cầu `/dev --free-only`. Tùy chọn này bỏ qua Jev. Tiền dự phòng tính từ độ dài yêu cầu, giới hạn đầu ra và đơn giá nhập tay, sau đó đối soát theo usage nếu có. Hạn mức cục bộ không bảo đảm trần hóa đơn của nhà cung cấp.
-- `hub route developer --run ID --task T1` xem trước mà không gọi mạng. Nếu có `jev_pending`, quyết định thực hiện khi chạy `hub work`. Với code có thể chỉ định `--difficulty easy`, `--difficulty hard` hoặc `--model REGISTRY_ID` lấy từ `hub status`. CLI chỉ chấp nhận model đã gán cho vai trò. Xem [giao thức cho IDE](skills/dev/references/model-hub.md).
-- Lệnh hub work chỉ gửi brief được cung cấp và thông tin task cần thiết. Kết quả là đề xuất, không tự chạy lệnh hoặc ghi file. IDE chịu trách nhiệm kiểm tra, áp dụng thay đổi, chạy test và báo cáo. Bộ lọc bí mật không nhận diện mọi loại dữ liệu. Chỉ bật Hybrid khi chính sách dự án cho phép chia sẻ với các provider đã chọn. Native là mặc định.
+- `hub route developer --run ID --task T1` xem trước mà không gọi mạng. Nếu có `jev_pending`, quyết định thực hiện khi chạy `hub work`. V3.2 khóa routing tự động, không cho ghi đè model hoặc difficulty. CLI chỉ chấp nhận model đã gán cho vai trò. Xem [giao thức cho IDE](skills/dev/references/model-hub.md).
+- Lệnh hub work chỉ gửi brief được cung cấp và thông tin task cần thiết. Kết quả là đề xuất, không tự chạy lệnh hoặc ghi file. IDE nộp đề xuất, QA chạy riêng. Phải có quyền chia sẻ rõ ràng qua devagent share ID VERSION ở Phase 1 và offload=true trong plan cho phase sau. Bộ lọc bí mật không nhận diện mọi loại dữ liệu. Chỉ bật Hybrid khi chính sách dự án cho phép chia sẻ với các provider đã chọn. Native là mặc định.
 
 ## Cài đặt qua DevMemory Server và MCP
 
@@ -165,7 +170,7 @@ python scripts/ai_hub.py status --agent codex
 4. Mở repo nghiệp vụ đã đăng ký. Kiểm tra MCP có workflow_start, workflow_status, workflow_submit. Dùng trigger văn bản `dev` ở đầu tin nhắn, hoặc chọn skill dev của IDE (ví dụ `$dev` trên Codex). Chỉ dùng `/dev` nếu host có hiển thị slash command. Không cần sửa repo nghiệp vụ để đăng ký skill.
 5. Trong **Kho kiến thức**, chọn dự án rồi nhấn **DevAgent**. Chọn phiên để xem quyết định, nhiệm vụ, người thực hiện, bằng chứng, thời gian và số lần sửa. Chủ phiên dùng cùng tài khoản web để duyệt đúng phiên bản. Sau khi duyệt, quay lại IDE và gõ `dev resume <id>`. Làm mới trang để xem tiến độ mới.
 
-## Ví dụ
+## Ví dụ dành riêng cho Server/MCP
 
 ```text
 dev discover Tôi muốn bổ sung nghiệp vụ hoàn tiền

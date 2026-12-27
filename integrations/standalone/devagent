@@ -2,7 +2,7 @@
 if [ "$#" -eq 0 ]; then
     set -- dashboard --watch
 elif [ "$1" = update ]; then
-    src=$(cat "$HOME/.devagent/source-path") || exit 1
-    exec "$src/devagent.sh" update
+    echo "Update DevMemory manually, then use devagent.sh install." >&2
+    exit 2
 fi
-exec "$HOME/.devagent/venv/bin/python" -I "$HOME/.devagent/runtime/run.py" "$@"
+exec "$HOME/.devagent/venv/bin/python" -I -B "$HOME/.devagent/runtime/run.py" "$@"

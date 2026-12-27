@@ -5,6 +5,8 @@ description: Run DevAgent for an explicit dev request, from discovery through im
 
 # DevAgent
 
+For Standalone follow only [local transport](references/standalone.md) and stop reading here. The remaining instructions apply to the server.
+
 Act as coordinator. Use the user's language. This is an opt-in workflow. Keep the original AI Hub triggers unchanged.
 Read [protocol](references/protocol.md) before the first tool call. Use [roles](references/roles.md) for delegation.
 

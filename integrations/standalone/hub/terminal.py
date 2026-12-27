@@ -1,11 +1,7 @@
 """Terminal settings and detached per-project jobs, without a listening socket."""
 
 import getpass
-import os
-import subprocess
 import sys
-import uuid
-from pathlib import Path
 
 from app.workflow.engine import require
 
@@ -101,7 +97,7 @@ def settings(root, project, folder):
                 ),
             )
         print(
-            "1 Native IDE   2 Hybrid miễn phí   3 Tùy chỉnh   4 Thêm model   5 Chạy nền   0 Thoát"
+            "1 Native IDE   2 Hybrid miễn phí   3 Tùy chỉnh   4 Thêm model   5 Gán nhóm coding   0 Thoát"
         )
         if advanced:
             print(
@@ -153,17 +149,17 @@ def settings(root, project, folder):
             elif op == "2":
                 mid = (
                     choose(
-                        "Chọn model miễn phí cho code dễ. Các vai trò khác dùng IDE.",
+                        "Chọn model miễn phí cho code dễ. Giữ vai trò cố định.",
                         [x for x in chat if models[x[0]]["free"]],
                     )
                     if any(models[k]["free"] for k, _ in chat)
                     else None
                 )
                 require(mid, "Hãy thêm model miễn phí trước")
-                print("Thay cấu hình dự án, tắt Jev và đặt ngân sách bằng 0.")
-                policy = dict(
-                    enabled=True, jev="", routes={r: [mid, ""] for r in CODERS}, daily=0
-                )
+                print("Giữ model khó, Jev và ngân sách đã đặt.")
+                policy["enabled"] = True
+                for role in CODERS:
+                    routes[role] = [mid, routes.get(role, ["", ""])[1]]
             elif op == "a":
                 role = choose("Vai trò", [(r, r) for r in ROLES])
                 options = [("", "Native IDE"), *chat]
@@ -178,17 +174,12 @@ def settings(root, project, folder):
             elif op == "5":
                 require(chat, "Hãy thêm model API trước")
                 mid = choose(
-                    "Gán một model cho Analyst, Planner, Developer và Reviewer. Tắt Jev.",
+                    "Gán cả hai mức coding, giữ các vai trò cố định và Jev.",
                     chat,
                 )
                 policy["enabled"] = True
-                policy["jev"] = ""
-                for role in ("analyst", "planner", "reviewer", "developer"):
-                    routes[role] = [mid, mid if role == "developer" else ""]
-                if not models[mid]["free"] and not policy["daily"]:
-                    policy["daily"] = float(
-                        input("Giới hạn USD/ngày cho model trả phí > ")
-                    )
+                for role in CODERS:
+                    routes[role] = [mid, mid]
             elif op == "b":
                 policy["daily"] = float(input("Giới hạn USD/ngày, 0 chỉ miễn phí > "))
             elif op == "c":
@@ -212,23 +203,6 @@ def settings(root, project, folder):
             print(exc)
 
 
-def launch(root, project):
-    job = root / "jobs" / project / uuid.uuid4().hex
-    job.mkdir(parents=True, mode=0o700)
-    argv = sys.argv[1:]
-    argv.remove("--background")
-    with (job / "log").open("x") as out:
-        proc = subprocess.Popen(
-            [sys.executable, "-I", str(Path(sys.argv[0]).resolve()), *argv],
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=out,
-            start_new_session=True,
-            env={**os.environ, "DEVAGENT_JOB_ID": job.name},
-        )
-    print(f"Đã khởi chạy PID {proc.pid} · devagent jobs\nLog: {job / 'log'}")
-
-
 def jobs(root, project):
     directory = root / "jobs" / project
     for job in sorted(
@@ -240,19 +214,3 @@ def jobs(root, project):
             status.read_text() if status.is_file() else "Chưa có kết quả",
             job,
         )
-
-
-def run_job(root, project, fn):
-    ident = os.environ.pop("DEVAGENT_JOB_ID", "")
-    if not ident:
-        return fn()
-    require(uuid.UUID(ident).hex == ident, "Invalid job ID")
-    path = root / "jobs" / project / ident / "status"
-    path.write_text(f"Running · PID {os.getpid()}")
-    try:
-        result = fn()
-    except BaseException:
-        path.write_text("Failed · xem log")
-        raise
-    path.write_text("Completed · " + result["patch"])
-    return result

@@ -3,8 +3,7 @@
 import ast
 import posixpath
 import re
-import shutil
-import subprocess
+from .snapshot import snapshot
 
 from app.workflow.engine import require, safe_path
 
@@ -20,19 +19,10 @@ ACTIONS = [
 def menu(engine, project, folder, branch):
     runs = engine.read(project)["runs"]
     pending = [r for r in runs if r["state"] not in ("completed", "cancelled")]
-    changed = 0
-    if shutil.which("git"):
-        status = subprocess.run(
-            ["git", "status", "--porcelain", "-z", "--no-renames"],
-            cwd=folder,
-            capture_output=True,
-        )
-        if status.returncode == 0:
-            changed = status.stdout.count(b"\0")
     name = "".join(c if c.isprintable() else "?" for c in folder.name)
     lines = [
         "🚀 DevAgent  /  Standalone",
-        f"{name} · {branch} · {changed} thay đổi · {len(pending)} phiên mở",
+        f"{name} · {len(pending)} phiên mở",
         "━" * 42,
     ]
     for i, (key, label) in enumerate(ACTIONS, 1):
@@ -41,15 +31,15 @@ def menu(engine, project, folder, branch):
     for r in pending[:3]:
         action = "dev resume" if r["state"] in ("paused", "active") else "dev-status"
         lines.append(f"→ /{action} {r['id']}  ({r['state']})")
-    if changed:
-        lines.append("→ /dev-review  · Kiểm tra thay đổi chưa commit")
-    if not pending and not changed:
+    if pending:
+        lines.append("→ /dev-review  · Kiểm tra đề xuất")
+    if not pending:
         lines.append("→ /dev analyze  · Khảo sát dự án")
     lines.append("Chọn số hoặc nhập lệnh kèm yêu cầu.")
     return "\n".join(lines)
 
 
-EXT = (".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".vue")
+EXT = (".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".vue", ".php")
 
 
 def imports(path, source):
@@ -69,34 +59,40 @@ def imports(path, source):
                 yield posixpath.normpath(base)
                 for alias in node.names:
                     yield posixpath.normpath(posixpath.join(base, alias.name))
+    elif path.endswith(".php"):
+        for use in re.findall(r"(?m)^\s*use\s+App\\([\w\\]+)", source):
+            yield "app/" + use.replace("\\", "/")
     else:
         for module in re.findall(
-            r"""(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"](\.[^'"]+)['"]""",
+            r"""(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"]((?:\.|@/)[^'"]+)['"]""",
             source,
         ):
-            yield posixpath.normpath(posixpath.join(parent, module))
+            if module.startswith("@/"):
+                for base in ("src", "resources/js"):
+                    yield posixpath.normpath(posixpath.join(base, module[2:]))
+            else:
+                yield posixpath.normpath(posixpath.join(parent, module))
 
 
 def graph(root):
-    names = (
-        subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
-        .decode(errors="replace")
-        .split("\0")
-    )
+    return related(snapshot(root)[1])
+
+
+def graph_files(names):
     files = {n for n in names if n.endswith(EXT)}
     require(len(files) <= 20000, "Import graph exceeds 20,000 files")
     edges = {}
     skipped = []
     size = 0
     for name in sorted(files):
-        p = root / name
+        data = names[name][0]
         try:
-            if p.resolve() != p or p.stat().st_size > 512000 or size > 64000000:
+            if len(data) > 512000 or size > 64000000:
                 skipped.append(name)
                 continue
-            size += p.stat().st_size
+            size += len(data)
             targets = set()
-            for stem in imports(name, p.read_text(encoding="utf-8")):
+            for stem in imports(name, data.decode()):
                 stems = [stem, "src/" + stem] if name.endswith(".py") else [stem]
                 for s in stems:
                     candidates = [
@@ -117,7 +113,7 @@ def impact(root, path):
     if not path:
         return dict(imports=edges, skipped=skipped)
     safe_path(path)
-    require(path in edges, "Expected a tracked Python/JS/TS/Vue source file")
+    require(path in edges, "Expected a visible Python/JS/TS/Vue/PHP source file")
     reverse = {}
     for src, targets in edges.items():
         for dst in targets:
@@ -135,3 +131,52 @@ def impact(root, path):
         dependents=sorted(seen - {path}),
         skipped=skipped,
     )
+
+
+def related(files):
+    """Conservative literal links. Dynamic edges require explicit resolution."""
+    edges, skipped = graph_files(files)
+    routes, calls, unresolved = {}, [], set(skipped)
+    for name in sorted(edges):
+        src = files[name][0].decode()
+        if name.endswith(".php"):
+            for dep in re.findall(r"\b(?:use\s+|\\)App\\([\w\\]+)", src):
+                target = "app/" + dep.replace("\\", "/") + ".php"
+                if target in files and target not in edges[name]:
+                    edges[name].append(target)
+            if re.search(r"Route::(?:group|prefix|resource|apiResource)|->(?:observe|dispatch)\(", src):
+                unresolved.add(name)
+            for verb, uri in re.findall(r"""Route::(get|put|post|patch|delete)\(\s*['"]([^'"]+)""", src, re.I):
+                uri = uri.strip("/")
+                if "{" in uri:
+                    unresolved.add(name)
+                routes.setdefault((verb.lower(), uri), set()).add(name)
+                if name.endswith("routes/api.php"):
+                    routes.setdefault((verb.lower(), "api/" + uri), set()).add(name)
+        elif name.endswith((".vue", ".js", ".ts", ".tsx", ".jsx")):
+            for verb, uri in re.findall(r"""\b(?:axios|api|http|client)\.(get|put|post|patch|delete)\(\s*['"]([^'"]+)""", src):
+                calls.append((name, verb, uri.split("?")[0].strip("/")))
+            if re.search(r"""\b(?:axios|api|http|client)\.\w+\(\s*[^'"\s]|\bfetch\(""", src):
+                unresolved.add(name)
+    for name, verb, uri in calls:
+        matches = routes.get((verb, uri), set())
+        if len(matches) != 1:
+            unresolved.add(name)
+        edges[name] = sorted(set(edges[name]) | matches)
+    return edges, sorted(unresolved)
+
+
+def affected(files, roots):
+    edges, unresolved = related(files)
+    neighbors = {}
+    for src, targets in edges.items():
+        for dst in targets:
+            neighbors.setdefault(dst, set()).add(src)
+            neighbors.setdefault(src, set()).add(dst)
+    seen, todo = set(roots), list(roots)
+    while todo:
+        for other in neighbors.get(todo.pop(), ()):
+            if other not in seen:
+                todo.append(other)
+                seen.add(other)
+    return seen, set(unresolved) & seen

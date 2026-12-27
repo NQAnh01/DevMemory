@@ -11,6 +11,10 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 
+if Path(__file__).resolve().is_relative_to(Path.home() / ".devagent"):
+    raise SystemExit("Legacy helper disabled in Standalone. Use devagent qa.")
+
+
 def git(*args):
     return subprocess.check_output(["git", *args])
 

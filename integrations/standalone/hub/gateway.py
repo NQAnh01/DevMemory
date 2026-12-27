@@ -165,7 +165,7 @@ def invoke(hub, mid, m, role, prompt, run="", task=""):
                 pass
         status = f"ok {text} {confidence:.0%}" if jev else "ok"
         return dict(
-            model=m["model"],
+            call_id=cid, model=m["model"],
             provider=m["name"],
             answer=text if not probe else capability,
             input=sent,

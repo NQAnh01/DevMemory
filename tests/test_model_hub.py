@@ -247,7 +247,13 @@ def test_terminal_without_web(hub, tmp_path, monkeypatch):
     assert hub.state()["policy"]["enabled"]
     assert hub.route("developer")[0][1]["model"] == "test-model"
     assert hub.route("developer", True) == [] and hub.route("planner") == []
+    free, paid, jev = setup(hub)
+    before = hub.state()["policy"]
     submit("5", "1", "y")
+    after = hub.state()["policy"]
     assert hub.route("planner") and hub.route("developer", True)
+    assert before["jev"] == after["jev"] == jev
+    for role in set(ROLES) - CODERS:
+        assert before["routes"][role] == after["routes"][role]
     submit("1", "y")
     assert not hub.route("developer")

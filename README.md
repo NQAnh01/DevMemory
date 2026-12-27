@@ -349,12 +349,13 @@ docker compose up -d --wait
 
 Nếu báo lỗi quyền, kiểm tra DM_UID và DM_GID trong .env có khớp với chủ sở hữu thư mục data, vault, config và models hay không. Với Docker rootless có ánh xạ UID, sử dụng UID/GID bên trong container tương ứng với tài khoản sở hữu thư mục trên host.
 
-Kiểm thử độc lập với dữ liệu cá nhân bằng Python 3.12
+Trong Bash, dùng `source ./start.sh` để tạo hoặc kích hoạt `.venv312` và `source ./stop.sh` để thoát trong cùng terminal. Hai script chỉ quản lý môi trường Python của repo. DevAgent Standalone có môi trường riêng. Để chạy kiểm thử với Python 3.12, cài thư viện lần đầu hoặc khi phụ thuộc thay đổi.
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt pytest
-.venv/bin/python -m pytest -q
+source ./start.sh
+python -m pip install -r requirements.txt pytest
+python -m pytest -q
+source ./stop.sh
 ```
 
 Bài kiểm thử ONNX dùng model thật khi đã tải đủ file. Các bài kiểm thử còn lại chạy được khi chưa tải model.

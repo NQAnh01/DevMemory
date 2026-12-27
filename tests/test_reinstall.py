@@ -1,0 +1,81 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(home, *args):
+    env = dict(os.environ, HOME=str(home))
+    for name in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+        env.pop(name, None)
+    return subprocess.run(
+        [sys.executable, *args], cwd=ROOT, env=env, text=True, capture_output=True
+    )
+
+
+def test_migration_and_rollback(tmp_path):
+    home = tmp_path / "user home"
+    rules = home / ".gemini/GEMINI.md"
+    rules.parent.mkdir(parents=True)
+    rules.write_text("User instructions\n")
+    assert run(home, "scripts/ai_hub.py", "install").returncode == 0
+    managed = home / ".agents/skills/analyze-task/SKILL.md"
+    edited = home / ".gemini/config/skills/grilling/SKILL.md"
+    edited.write_text("My edits")
+    legacy = rules.read_bytes()
+    manifest = home / ".config/ai-hub/manifest.json"
+    old = manifest.read_bytes()
+    data = home / ".devagent/data/workflow.db"
+    data.parent.mkdir(parents=True)
+    data.write_bytes(b"untouched")
+    venv = home / ".devagent/venv/pyvenv.cfg"
+    venv.parent.mkdir()
+    venv.write_text("previous runtime")
+    preview = run(home, "scripts/reinstall_standalone.py", "--dry-run")
+    assert preview.returncode == 0 and str(managed.parent) in preview.stdout
+    assert not (manifest.parent / "backups").exists()
+    assert rules.read_bytes() == legacy and managed.exists()
+
+    # Simulate a failure after all files have been replaced, without networking.
+    script = """
+import sys
+sys.path.insert(0, 'scripts')
+import reinstall_standalone as migration
+migration.hub.standalone_runtime = lambda _: None
+migration.hub.subprocess.run = lambda *a,**kw: None
+"""
+    failure = run(
+        home,
+        "-c",
+        script + "migration.hub.status=lambda _:True\nmigration.reinstall(False)",
+    )
+    assert failure.returncode != 0 and "khôi phục" in failure.stderr
+    assert rules.read_bytes() == legacy and managed.exists()
+    assert manifest.read_bytes() == old and venv.read_text() == "previous runtime"
+    assert not (home / ".devagent/bin/devagent").exists()
+    ok = run(home, "-c", script + "migration.reinstall(False)")
+    assert ok.returncode == 0, ok.stderr
+    assert not managed.exists() and edited.read_text() == "My edits"
+    assert rules.read_text().strip() == "User instructions"
+    assert data.read_bytes() == b"untouched"
+    assert (home / ".gemini/config/workflows/dev-sandbox.md").exists()
+    assert list(
+        (manifest.parent / "backups").glob(
+            "*/home/.agents/skills/analyze-task/SKILL.md"
+        )
+    )
+
+
+def test_custom_workflow_and_symlink_are_preserved(tmp_path):
+    path = tmp_path / ".gemini/config/workflows/dev.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("custom")
+    assert run(tmp_path, "scripts/reinstall_standalone.py", "--dry-run").returncode != 0
+    assert path.read_text() == "custom"
+    other = tmp_path / "other"
+    path.rename(other)
+    path.symlink_to(other)
+    assert run(tmp_path, "scripts/reinstall_standalone.py", "--dry-run").returncode != 0
+    assert path.is_symlink() and other.read_text() == "custom"

@@ -27,6 +27,22 @@ Nếu đã có môi trường Python 3.12, dùng trực tiếp `.venv312/bin/pyt
 - Khi cần duyệt, đọc kỹ kế hoạch và chạy `~/.devagent/bin/devagent approve ID VERSION` trong terminal tại dự án. Nếu cần review thủ công, kiểm tra diff và test rồi chạy `~/.devagent/bin/devagent review ID VERSION TASK accept` hoặc thay `accept` bằng `reject`. Quay lại chat với `/dev resume ID`. Đây là xác nhận trên cùng tài khoản máy. Dùng MCP nếu cần xác thực người duyệt độc lập.
 - Chạy lại lệnh install để cập nhật. Nếu gặp file tự sửa, trình cài giữ nguyên và báo đường dẫn để bạn đối chiếu. Gỡ riêng bằng `python3.12 scripts/ai_hub.py uninstall --agent standalone`. Dữ liệu, venv và file tự sửa được giữ lại.
 
+### Dọn AI Hub cũ và cài lại Standalone
+
+Dùng khi muốn bỏ các tích hợp AI Hub global cũ cho Claude Code, Codex và Antigravity. Nếu chỉ cần cập nhật Standalone, dùng lệnh install ở trên. Đóng các phiên DevAgent, dashboard và Model Hub trước khi cài lại. Chạy bằng tài khoản thường trong Bash tại repo DevMemory.
+
+```bash
+source ./start.sh
+python scripts/reinstall_standalone.py --dry-run
+python scripts/reinstall_standalone.py
+source ./stop.sh
+~/.devagent/bin/devagent menu
+```
+
+Bước xem trước không thay đổi cấu hình. Lệnh cài sao lưu các mục sẽ thay đổi, manifest và venv Standalone vào thư mục riêng trong `~/.config/ai-hub/backups/`. Mỗi bản có `paths.json` và cây `home/` tương ứng với thư mục người dùng. Cần đủ chỗ cho bản sao và môi trường mới. Khi cài hoặc kiểm tra lỗi, script thử khôi phục các mục đã thay đổi từ bản sao. Nếu máy mất điện, dùng cây backup để phục hồi thủ công.
+
+Script nhận diện skill và rule bằng manifest hoặc nội dung khớp bản phân phối. Giữ các skill cũ đã tự sửa. Trong `GEMINI.md` và `AGENTS.md` global, chỉ xóa khối có dấu AI Hub. Nếu gặp file riêng trùng đích Standalone, script dừng để bạn kiểm tra. Không dọn cấu hình trong repo, dữ liệu `~/.devagent/data/` hay khóa API. Khởi động lại Antigravity sau khi cài.
+
 ### Theo dõi tiến độ
 
 Gõ `/dev status` hoặc `/dev dashboard` để xem bảng của phiên có sự kiện mới nhất trong project. Thêm ID đầy đủ để chọn một phiên cụ thể. Workflow yêu cầu IDE gửi ảnh chụp trạng thái dạng văn bản khi chuyển bước. Khả năng hiển thị giữa lượt phụ thuộc IDE.

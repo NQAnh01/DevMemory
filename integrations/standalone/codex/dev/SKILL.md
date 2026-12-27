@@ -1,0 +1,16 @@
+---
+name: dev
+description: Start or continue DevAgent Standalone for scoped development, fixes, recovery and verification.
+---
+
+Read ~/.devagent/skills/dev/references/standalone.md first. Use only the shared
+Standalone CLI. D means ~/.devagent/bin/devagent --root ABSOLUTE_PROJECT_ROOT.
+Resolve the intended root explicitly in multi-root workspaces. If the guide or CLI is
+missing, stop and report the installation problem. Never use MCP, commit, push, publish,
+auto-format or bypass approvals. Keep project data local unless explicitly authorized.
+
+With no arguments or help, run D menu, show the output in the user's language and stop.
+Treat doctor, status, history, impact and usage as read-only. For recover, follow the
+documented Markdown intake with explicit roots. For resume, find the existing ID first.
+For plan or review use read-only modes. For new implementation use D start guided
+with the supplied title. Never create a duplicate run. Stop at both Phase 1 gates.

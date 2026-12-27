@@ -181,11 +181,11 @@ def test_file(p):
 def inventory_files(files):
     """Static discovery only. Never load project plugins or execute configuration."""
     found = {p for p in files if test_file(p)}
-    for config, (raw, _) in files.items():
+    for config in files:
         name = Path(config).name.lower()
         if not re.match(r"^(phpunit.*\.xml|pest\.php|playwright\.config\.|cypress\.config\.|vitest\.config\.|vite\.config\.|package\.json|composer\.json|pytest\.ini|pyproject\.toml)", name):
             continue
-        text = raw.decode()
+        text = files[config][0].decode()
         if name in ("package.json", "composer.json"):
             scripts = json.loads(text).get("scripts", {})
             text = " ".join(str(v) for k,v in scripts.items() if re.search("test|spec|e2e|check", k, re.I))
@@ -239,7 +239,7 @@ def check_fact(fact, files):
 
 def package(r):
     return digest([r["id"], r["title"], r["baseline"], r["decisions"], r.get("gate1"),
-                   r["plan"], sandbox.argv(r["plan"]["kind"]), r["plan_version"]])
+                   r["plan"], sandbox.argv(r["plan"]["kind"], r["plan"].get("adapter", "")), r["plan_version"]] + ([r["recovery"]] if "recovery" in r else []))
 
 
 def prepare(r, data, files):
@@ -268,6 +268,17 @@ def prepare(r, data, files):
                 "Select distinct heading levels for UI scenarios")
     for ac in plan.ac.values():
         sandbox.scenario(ac.when, ac.given, ac.coverage[0], plan.kind)
+    actions = {ac.when for ac in plan.ac.values()}
+    adapter = ""
+    if actions & {"phpunit", "vue"}:
+        require(len(actions) == 1, "One adapter per plan")
+        adapter = next(iter(actions))
+        for ac in plan.ac.values():
+            if adapter == "phpunit":
+                require(ac.given.split("::")[0] in plan.regression_files and ac.then == "PASS",
+                        "Freeze PHPUnit tests and expect PASS")
+            else:
+                require(json.loads(ac.given)["component"] in plan.inputs, "Missing Vue component")
     require(set(plan.invariants) == {k for k, ac in plan.ac.items() if "regression" in ac.coverage},
             "Map legacy invariants to regression criteria")
     for proof in plan.invariants.values():
@@ -287,6 +298,8 @@ def prepare(r, data, files):
         require(not paths.intersection(task.regions), "Overlapping task files")
         for path, region in task.regions.items():
             permitted(path)
+            if hasattr(files, "allowed"):
+                files.allowed(path)
             require(len(region) == 2, "Specify inclusive line range")
             start, end = region
             if path in files:
@@ -314,6 +327,10 @@ def prepare(r, data, files):
     require(len(plan.inputs) == len(set(plan.inputs)), "Duplicate QA input")
     require(ids == plan.ac.keys() and all(k.startswith("AC-") for k in ids), "AC mapping")
     require(paths <= set(plan.inputs) <= files.keys() | paths, "Missing QA input")
+    if hasattr(files, "sizes"):
+        from .snapshot import LIMIT
+        require(len(plan.inputs) <= 20000 and sum(files.sizes.get(p, 0) for p in plan.inputs) <= LIMIT,
+                "QA payload exceeds budget")
     for path in plan.inputs:
         permitted(path)
         if path in files:
@@ -321,6 +338,8 @@ def prepare(r, data, files):
     restore_independent(r, tasks, plan, files)
     r.update(plan=plan.model_dump(), tasks=tasks, risk=plan.risk,
              plan_version=r["version"] + 1, state="awaiting_approval")
+    if adapter:
+        r["plan"]["adapter"] = adapter
     r["package"] = package(r)
 
 
@@ -638,9 +657,9 @@ def transition(r, action, task, data, files, now):
 def documents(r, files):
     dump = lambda x: json.dumps(x, ensure_ascii=False, indent=2)
     docs = {"PHASE.md": "# Phase 1\n\n" + dump({
-        k: r[k] for k in ("title", "baseline", "context", "gate1", "decisions", "frontier", "conflicts",
+        k: r[k] for k in ("title", "recovery", "baseline", "context", "gate1", "decisions", "frontier", "conflicts",
                           "plan_version", "package", "approval", "plan") if k in r
-    }) + "\n\n" + dump(sandbox.argv(r.get("plan", {}).get("kind")))}
+    }) + "\n\n" + dump(sandbox.argv(r.get("plan", {}).get("kind"), r.get("plan", {}).get("adapter", "")))}
     docs["TASKS.md"] = "# Tiến độ\n\n" + dump({
         k: {a: b for a, b in t.items() if a != "lease"} for k, t in r["tasks"].items()
     })
@@ -697,11 +716,16 @@ class Factory(Engine):
                 require(data.get("mode") != "verify", "Use qa ID VERSION on a locked candidate")
                 require(not run and data["mode"] in self.cfg.flows and
                         0 < len(summary.strip()) <= 200, "Invalid mode or title")
-                run = uuid.uuid4().hex
+                recovery = data.get("recovery")
+                run = recovery["members"][str(self.folder)] if recovery else uuid.uuid4().hex
+                require(not db.execute("SELECT 1 FROM runs WHERE project=? AND id=?",
+                                       (project, run)).fetchone(), "Duplicate run")
                 r = dict(id=run, version=0, factory=3, protocol=6, mode=data["mode"], title=clean(summary),
                          owner=actor, created=now, steps=["discovery", "execute", "verify"],
                          index=0, tasks={}, notes={}, decisions={}, frontier={}, cases=[],
                          conflicts=[], changes={}, baseline=baseline, state="active")
+                if recovery:
+                    r["recovery"] = recovery
             else:
                 r = self.get(db, project, run)
                 if action not in ("qa", "reconcile"):
@@ -730,6 +754,9 @@ class Factory(Engine):
                     r["baseline"] = baseline
                 elif action not in ("cancel", "reconcile"):
                     require(baseline == r["baseline"], "Baseline drift. Reopen Phase 1")
+                if action in ("approve", "claim", "submit", "qa", "review"):
+                    from .recovery import peer_check
+                    peer_check(self, db, r, approving=action == "approve")
                 if action == "qa":
                     # Commit a durable intent before starting the external runner.
                     # A crash must never result in a silent duplicate execution.
@@ -798,6 +825,9 @@ class Factory(Engine):
                 with (path / "baseline.json").open("x") as stream:
                     json.dump(manifest, stream)
                 r["manifest"] = str(path / "baseline.json")
+                with (path / "source-sizes.json").open("x") as stream:
+                    json.dump(dict(bytes=files.sizes, excluded=files.skipped,
+                                   generated=list(files.rules)), stream)
             if "qa" in r:
                 r["evidence"] = {f.name: digest(f.read_bytes()) for f in path.iterdir()}
             body = json.dumps(r, ensure_ascii=False)

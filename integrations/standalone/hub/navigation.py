@@ -80,17 +80,17 @@ def graph(root):
 
 def graph_files(names):
     files = {n for n in names if n.endswith(EXT)}
-    require(len(files) <= 20000, "Import graph exceeds 20,000 files")
     edges = {}
     skipped = []
-    size = 0
     for name in sorted(files):
+        if getattr(names, "sizes", {}).get(name, 0) > 512000:
+            skipped.append(name)
+            continue
         data = names[name][0]
         try:
-            if len(data) > 512000 or size > 64000000:
+            if len(data) > 512000:
                 skipped.append(name)
                 continue
-            size += len(data)
             targets = set()
             for stem in imports(name, data.decode()):
                 stems = [stem, "src/" + stem] if name.endswith(".py") else [stem]

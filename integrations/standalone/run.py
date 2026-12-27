@@ -160,6 +160,12 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
+    commands.add_parser("doctor")
+    recovery = commands.add_parser("recover")
+    recovery.add_argument("title")
+    recovery.add_argument("context", type=Path)
+    recovery.add_argument("--peer", type=Path)
+    commands.add_parser("pair").add_argument("run")
     commands.add_parser("settings")
     commands.add_parser("jobs")
     commands.add_parser("menu")
@@ -192,6 +198,13 @@ def main():
     (root / "data").mkdir(parents=True, exist_ok=True)
     engine = Factory(root, folder)
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
+    from hub import recovery
+    if args.command == "doctor":
+        return print(json.dumps(recovery.doctor(folder)))
+    if args.command == "recover":
+        return print(json.dumps(recovery.recover(engine, root, args)))
+    if args.command == "pair":
+        return print(json.dumps(recovery.pair(engine, project, args.run)))
     if args.command == "local":
         return print(local.execute(engine, project, args))
     if args.command in ("notes", "import-usage"):

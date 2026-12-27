@@ -102,7 +102,7 @@ def plan():
     manifest = hub.load()
     standalone = {dst: src for src, dst in hub.items("standalone")}
     legacy = {dst: src for agent in agents for src, dst in hub.items(agent)}
-    if set(standalone) & set(legacy):
+    if (set(standalone) & set(legacy)) - {hub.SHARED / "dev"}:
         raise ValueError("Trùng đường dẫn cấu hình.")
     changes = {}
     for dst, src in legacy.items():
@@ -110,6 +110,8 @@ def plan():
             continue
         check_path(dst)
         if matches(dst, src, manifest):
+            if dst in standalone:
+                continue
             changes[dst] = None
             manifest.pop(str(dst), None)
         else:

@@ -121,6 +121,11 @@ def write_local(engine, project, args):
             and r["candidate"] == digest([r["package"], r["changes"]]),
             "Verified candidate required")
     verify_receipt(r)
+    if op in ("apply", "stage") and r.get("recovery"):
+        from contextlib import closing
+        from .recovery import peer_check
+        with closing(engine.connect()) as db:
+            peer_check(engine, db, r, True)
     journal = Path(r["manifest"]).parent / "pending-write.json"
     require(journal.resolve() == journal, "Unsafe journal")
     if op == "reconcile-write":

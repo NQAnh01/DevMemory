@@ -134,3 +134,45 @@ def test_playwright_uses_one_runtime_and_status_never_installs(tmp_path, monkeyp
     hub["playwright"]("status")
     assert all(c[0] == "node" for c in calls)
     assert calls[-1][-1] == "--check"
+
+
+def standalone(home, command):
+    return subprocess.run(
+        [sys.executable, "-c", "import runpy,sys; hub=runpy.run_path(sys.argv[1]);"
+         "sys.exit(int(hub[sys.argv[2]](['standalone'])))", str(SCRIPT), command],
+        env=dict(os.environ, HOME=str(home)), capture_output=True, text=True,
+    )
+
+
+def test_standalone_codex_and_antigravity(tmp_path):
+    assert standalone(tmp_path, "install").returncode == 0
+    root = tmp_path / ".agents/skills"
+    names = {"dev", "dev-plan", "dev-review", "dev-status", "dev-settings"}
+    assert {p.name for p in root.iterdir()} == names
+    for name in names:
+        body = (root / name / "SKILL.md").read_text()
+        assert f"name: {name}\n" in body and "~/.devagent/skills/dev/references/standalone.md" in body
+        assert "allow_implicit_invocation: false" in (root / name / "agents/openai.yaml").read_text()
+        for folder in ("config/workflows", "antigravity/global_workflows"):
+            assert (tmp_path / ".gemini" / folder / (name + ".md")).exists()
+    assert standalone(tmp_path, "install").stdout.startswith("Đã cập nhật 0 mục")
+    assert standalone(tmp_path, "status").returncode == 0
+    custom = root / "dev-status/SKILL.md"
+    custom.write_text("custom")
+    assert standalone(tmp_path, "install").returncode == standalone(tmp_path, "status").returncode == 1
+    assert run(tmp_path, "uninstall", "--agent", "standalone").returncode == 0
+    assert custom.read_text() == "custom" and not (root / "dev").exists()
+
+
+def test_standalone_respects_server_and_links(tmp_path):
+    assert run(tmp_path, "install", "--agent", "codex").returncode == 0
+    skills = tmp_path / ".agents/skills"
+    server = skills / "dev/SKILL.md"
+    previous = server.read_bytes()
+    private = tmp_path / "private"
+    private.mkdir()
+    (skills / "dev-plan").symlink_to(private)
+    result = standalone(tmp_path, "install")
+    assert result.returncode == 1 and "dev-plan" in result.stdout
+    assert run(tmp_path, "uninstall", "--agent", "standalone").returncode == 0
+    assert previous == server.read_bytes() and not list(private.iterdir())

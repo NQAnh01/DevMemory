@@ -160,7 +160,15 @@ os.execve("/usr/bin/node", ["node", "/ui.js"], {"HOME": "/tmp", "PATH": "/usr/bi
 """]
 
 
-def argv(kind):
+PHP_ARGV = ARGV[:-1] + [LOCK.split("def restrict():")[0] + """
+import runpy
+runpy.run_path("/php.py", run_name="__main__")
+"""]
+
+
+def argv(kind, adapter=""):
+    if adapter == "phpunit":
+        return PHP_ARGV
     return UI_ARGV if kind == "UI-CHANGE" else ARGV
 AUDITS = ("CODE_AUDIT_STATUS", "API_CONTRACT_STATUS", "SECURITY_L1_STATUS",
           "SAST_STATUS", "OFFLOAD_VERIFY_STATUS")
@@ -198,20 +206,21 @@ def docker(args, payload=None, timeout=30, record=None):
     return proc.stdout
 
 
-def inspect_image(image, ui=False):
+def inspect_image(image, ui=False, adapter=""):
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "Pin local image ID")
     info = json.loads(docker(["image", "inspect", image]))[0]
     config = info["Config"]
     require(info["Id"] == image and not config.get("Volumes")
             and not config.get("Healthcheck") and not config.get("Env")
-            and (config.get("Labels") or {}).get("devagent.qa") == ("playwright" if ui else "1"),
+            and (config.get("Labels") or {}).get("devagent.qa") == (adapter or ("playwright" if ui else "1")),
             "Requires reviewed offline QA image without mounts, env or healthcheck")
 
 
 def isolated(image, files, request, record):
     ui = record.get("ui", False)
-    inspect_image(image, ui)
-    command = UI_ARGV if ui else ARGV
+    adapter = record.get("adapter", "")
+    inspect_image(image, ui, adapter)
+    command = UI_ARGV if ui else argv("FUNC-ONLY", adapter)
     name = "devagent-" + request["nonce"]
     bundle = {"request.json": json.dumps(dict(**request, paths=sorted(files))).encode()}
     for path, (content, _) in files.items():
@@ -224,11 +233,23 @@ def isolated(image, files, request, record):
                "--tmpfs=/work:rw,noexec,nosuid,nodev,size=96m,mode=0755",
                "--pids-limit=128" if ui else "--pids-limit=8", "--memory=768m",
                "--log-driver=none", "--no-healthcheck"]
-    if ui:
+    if ui or adapter:
         options += ["--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777"]
-    options += ["--entrypoint", command[0], image, *command[1:]]
+    owner = uuid.uuid4().hex
+    options += ["--label", "devagent.owner=" + owner, "--entrypoint", command[0], image, *command[1:]]
     record["docker"] = options
-    container = docker(options).decode().strip()
+    try:
+        container = docker(options, timeout=120).decode().strip()
+    except subprocess.TimeoutExpired:
+        # The daemon can complete create after the client disconnects. Never remove by name.
+        record["cleanup_pending"] = name
+        item = json.loads(docker(["inspect", name]))[0]
+        if (item["Config"].get("Labels", {}).get("devagent.owner") == owner
+                and item["Image"] == image and item["State"]["Status"] == "created"
+                and re.fullmatch("[0-9a-f]{64}", item["Id"])):
+            docker(["rm", item["Id"]])
+            record.pop("cleanup_pending")
+        raise
     require(re.fullmatch("[0-9a-f]{64}", container), "Docker ID")
     try:
         output = docker(["start", "-a", "-i", container], archive(bundle), timeout=120, record=record)
@@ -312,6 +333,23 @@ def evaluate(report, data, cases):
 
 
 def scenario(action, raw, category, kind):
+    if action == "phpunit":
+        require(kind == "FUNC-ONLY" and re.fullmatch(
+            r"tests/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+Test\.php::test[A-Za-z0-9_]+", raw),
+            "Expected frozen PHPUnit file::method")
+        return
+    if action == "vue":
+        require(kind == "UI-CHANGE", "Vue requires UI verification")
+        spec = json.loads(raw)
+        require(isinstance(spec, dict) and set(spec) == {"component", "click", "observe"}
+                and isinstance(spec["component"], str)
+                and re.fullmatch(r"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.vue", spec["component"])
+                and isinstance(spec["click"], list) and len(spec["click"]) <= 10
+                and all(isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9_-]+", k)
+                        for k in [*spec["click"], spec["observe"]])
+                and (category != "retry" or len(set(spec["click"])) < len(spec["click"])),
+                "Invalid Vue interaction")
+        return
     if kind == "UI-CHANGE":
         require(action == "read heading" and (raw == "page" or re.fullmatch(r"h[1-6]", raw)),
                 "Unsupported UI observation")
@@ -340,7 +378,8 @@ def verify(r, files, baseline=None):
         return run_suite(r, files)
     regression = [tc for tc in r["cases"] if tc["category"] == "regression"]
     require(regression, "Missing executable invariant")
-    plan = dict(r["plan"], regression_files=[],
+    frozen = sorted({tc["input"].split("::")[0] for tc in regression if tc["action"] == "phpunit"})
+    plan = dict(r["plan"], regression_files=frozen,
                 inputs=[p for p in r["plan"]["inputs"] if p in baseline])
     previous = run_suite(dict(r, cases=regression, plan=plan, candidate=r["baseline"],
                               attempt=r["attempt"]+"-base"), baseline)
@@ -356,7 +395,7 @@ def verify(r, files, baseline=None):
             if result["status"] == "PASS":
                 result["status"] = "BLOCKED"
         if report["verdict"] == "PASS":
-            report.update(verdict="BLOCKED", reason="Legacy baseline unverified or changed")
+            report.update(verdict="BLOCKED", reason="Legacy baseline unverified or changed: " + previous.get("reason", previous["verdict"])[:500])
     return report
 
 
@@ -371,9 +410,26 @@ def run_suite(r, files):
     request = {k: report[k] for k in ("nonce", "candidate", "suite", "regression")}
     request["cases"] = [{k: tc[k] for k in ("id", "input", "action")} for tc in r["cases"]]
     try:
-        data = isolated(plan["image"], {p: files[p] for p in plan["inputs"]}, request, report)
+        actions = {tc["action"] for tc in r["cases"]}
+        if actions & {"phpunit", "vue"}:
+            require(len(actions) == 1, "One reviewed adapter per suite")
+            report["adapter"] = actions.pop()
+            report["argv"] = argv(plan["kind"], report["adapter"])
+            for tc in r["cases"]:
+                scenario(tc["action"], tc["input"], tc["category"], plan["kind"])
+        from .snapshot import payload
+        data = isolated(plan["image"], payload(files, plan["inputs"]), request, report)
         evaluate(report, data, cases)
-        report["cleanup_scope"] = "browser contexts" if report["ui"] else "immutable fixture files"
+        if report.get("adapter") == "phpunit":
+            require(set(data["executed_regressions"]) == set(report["regression"]),
+                    "Wrong PHPUnit inventory")
+            for tc in r["cases"]:
+                path, method = tc["input"].split("::")
+                require(method in data["executed_regressions"][path]["assertions"],
+                        "PHPUnit method missing")
+            report["cleanup_scope"] = "ephemeral sqlite process and removed container"
+        else:
+            report["cleanup_scope"] = "browser contexts" if report["ui"] else "immutable fixture files"
         if plan.get("cleanup", "fixture-only") != "fixture-only":
             report["leftovers"] = None
             raise ValueError("Persistent storage cleanup unverified")

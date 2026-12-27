@@ -102,7 +102,11 @@ def worker(hub, engine, args, body=None):
 
     def private_snapshot():
         with closing(engine.connect()) as db:
-            return engine.get(db, hub.project, args.run)
+            row = engine.get(db, hub.project, args.run)
+            if coding and row.get("recovery"):
+                from .recovery import peer_check
+                peer_check(engine, db, row)
+            return row
 
     def send(mid, model, role, content):
         if state.get("factory"):

@@ -1,4 +1,7 @@
 """Only ordinary files. Never follow a link or read repository metadata."""
+from collections import ChainMap, Counter
+from collections.abc import Mapping
+from pathlib import Path
 import ast
 import hashlib
 import json
@@ -19,8 +22,9 @@ def digest(data):
 def visible(part):
     name = part.casefold()
     return not (
-        name.startswith((".", "id_rsa", "id_ed25519", "credentials", "secrets"))
-        or name in {"node_modules", "__pycache__", "vendor", "venv", "auth.json"}
+        name.startswith((".", "id_rsa", "id_ed25519", "credentials", "secrets", "secret.", "private_key"))
+        or name in {"node_modules", "__pycache__", "vendor", "venv", "auth.json", "logs", "log", "passwords", "tokens.json"}
+        or re.search(r"\.log(?:\.|$)", name)
         or name.endswith((".pem", ".key", ".pfx", ".p12", ".jks", ".env", ".kdbx"))
     )
 
@@ -31,17 +35,98 @@ def permitted(path):
             "Private or excluded path")
 
 
+FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+LIMIT = 64 << 20
+
+
+def profile(root):
+    identity = digest(os.fsencode(Path(root).absolute()))
+    path = Path.home() / ".devagent/projects" / identity / "profile.json"
+    require(path.resolve() == path, "Unsafe profile link")
+    if not path.exists():
+        return path, {}
+    with os.fdopen(os.open(path, FLAGS), "rb") as stream:
+        st = os.fstat(stream.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= 16384,
+                "Unsafe profile")
+        rules = json.loads(stream.read(16385))
+    require(isinstance(rules, dict), "Expected generated directory to justification map")
+    for name, reason in rules.items():
+        permitted(name)
+        require(name in {"public/build", "public/dist", "storage/framework/cache",
+                         "storage/framework/views", "bootstrap/cache", "coverage"}
+                and isinstance(reason, str) and len(reason.strip()) >= 12,
+                "Only reviewed generated directories with rationale")
+    return path, rules
+
+
+class Sources(Mapping):
+    def __init__(self, root):
+        self.root = root
+        self.profile, self.rules = profile(root)
+        self.entries, self.sizes, self.skipped = {}, {}, Counter()
+
+    def __iter__(self):
+        return iter(self.entries)
+
+    def __len__(self):
+        return len(self.entries)
+
+    def __contains__(self, path):
+        return path in self.entries
+
+    def copy(self):
+        return ChainMap({}, self)
+
+    def allowed(self, path):
+        require(not any(path == p or path.startswith(p + "/") for p in self.rules),
+                "Excluded generated path")
+
+    def __getitem__(self, path):
+        expected, mode = self.entries[path]
+        require(self.sizes[path] <= LIMIT, "File exceeds materialization budget")
+        fd = os.open(self.root, FLAGS | os.O_DIRECTORY)
+        try:
+            parts = path.split("/")
+            for part in parts[:-1]:
+                child = os.open(part, FLAGS | os.O_DIRECTORY, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            st = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1, "Unsafe source")
+            with os.fdopen(os.open(parts[-1], FLAGS, dir_fd=fd), "rb") as stream:
+                before = os.fstat(stream.fileno())
+                require(os.path.samestat(st, before) and before.st_nlink == 1
+                        and stat.S_IMODE(before.st_mode) == mode, "Source replaced")
+                data = stream.read(self.sizes[path] + 1)
+                require(os.fstat(stream.fileno()).st_ctime_ns == before.st_ctime_ns
+                        and digest(data) == expected, "Source drift")
+                return data, mode
+        finally:
+            os.close(fd)
+
+
+def payload(files, paths):
+    result = {}
+    remaining = LIMIT
+    for path in paths:
+        content, mode = files[path]
+        remaining -= len(content)
+        require(remaining >= 0 and len(result) < 20000, "QA payload exceeds budget")
+        result[path] = content, mode
+    return result
+
+
 def snapshot(root):
     require(os.name == "posix", "BLOCKED: descriptor isolation unavailable")
-    files = {}
-    budget = 64 << 20
+    files = Sources(root)
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
     def walk(fd, prefix):
-        nonlocal budget
         require(prefix.count("/") < 64, "Directory too deep")
         for part in sorted(os.listdir(fd)):
             if not visible(part):
+                files.skipped["private/runtime"] += 1
                 continue
             path = prefix + part
             permitted(path)
@@ -49,6 +134,10 @@ def snapshot(root):
             folder = stat.S_ISDIR(info.st_mode)
             require(folder or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
                     f"Unsafe link or special file: {path}")
+            if path in files.rules:
+                require(folder, "Expected generated directory")
+                files.skipped[path] += 1
+                continue
             child = os.open(part, flags | (os.O_DIRECTORY if folder else 0), dir_fd=fd)
             try:
                 before = os.fstat(child)
@@ -56,14 +145,13 @@ def snapshot(root):
                 if folder:
                     walk(child, path + "/")
                     continue
-                require(before.st_nlink == 1 and before.st_size <= budget
-                        and len(files) < 20000, "Unsafe or oversized snapshot")
+                require(before.st_nlink == 1 and stat.S_ISREG(before.st_mode), "Unsafe file")
                 with os.fdopen(child, "rb", closefd=False) as stream:
-                    data = stream.read(before.st_size + 1)
-                require(len(data) == before.st_size and
-                        os.fstat(child).st_ctime_ns == before.st_ctime_ns, "File drift")
-                budget -= len(data)
-                files[path] = data, stat.S_IMODE(before.st_mode)
+                    sha = (digest(stream.read(before.st_size + 1)) if before.st_size <= 65536
+                           else hashlib.file_digest(stream, "sha256").hexdigest())
+                require(os.fstat(child).st_ctime_ns == before.st_ctime_ns, "File drift")
+                files.sizes[path] = before.st_size
+                files.entries[path] = [sha, stat.S_IMODE(before.st_mode)]
             finally:
                 os.close(child)
 
@@ -72,7 +160,10 @@ def snapshot(root):
         walk(fd, "")
     finally:
         os.close(fd)
-    return {p: [digest(b), m] for p, (b, m) in files.items()}, files
+    manifest = dict(files.entries)
+    if files.rules:
+        manifest[".devagent-profile"] = [digest(files.rules), 0]
+    return manifest, files
 
 
 def guard_behavior(path, prior, replacement):
@@ -122,6 +213,8 @@ def candidate(files, regions, changes):
     result = files.copy()
     for path, value in changes.items():
         permitted(path)
+        if isinstance(files, Sources):
+            files.allowed(path)
         require(isinstance(value, str) and "\x00" not in value, "Text only")
         start, end = regions[path]
         original, mode = files.get(path, (b"", 0o644))

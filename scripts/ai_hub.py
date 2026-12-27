@@ -125,6 +125,8 @@ def items(agent):
             yield BUNDLE / "dev.md", folder / "dev.md"
             for alias in sorted((BUNDLE / "aliases").glob("dev-*.md")):
                 yield alias, folder / alias.name
+        for skill in sorted((BUNDLE / "codex").glob("*/SKILL.md")):
+            yield skill.parent, SHARED / skill.parent.name
         yield BUNDLE / "devagent", LOCAL / "bin" / "devagent"
         yield BUNDLE / "run.py", LOCAL / "runtime" / "run.py"
         yield BUNDLE / "hub", LOCAL / "runtime" / "hub"
@@ -139,16 +141,31 @@ def items(agent):
                 yield source, folder / source.name
 
 
+def unsafe_skill(target):
+    return target.parent == SHARED and (
+        target.parent.resolve() != target.parent or target.is_symlink()
+        or any(p.is_symlink() for p in target.rglob("*"))
+    )
+
+
 def install(agents):
     manifest, skipped, changed = load(), [], 0
     wanted = {str(d): s for a in agents for s, d in items(a)}
     others = {str(d) for a in AGENTS if a not in agents for _, d in items(a)}
     for name, source in wanted.items():
         target = Path(name)
+        if unsafe_skill(target):
+            skipped.append(name)
+            continue
         if target.exists() or target.is_symlink():
             current = None if target.is_symlink() else digest(target)
             if current == digest(source):
                 manifest[name] = current
+                continue
+            # The server and Standalone share the explicit $dev trigger.
+            if target == SHARED / "dev" and (
+                    (target / "references").is_dir() != (source / "references").is_dir()):
+                skipped.append(name)
                 continue
             if manifest.get(name) != current or current is None:
                 skipped.append(name)
@@ -191,7 +208,7 @@ def status(agents):
     problem = False
     for agent in agents:
         pairs = list(items(agent))
-        bad = [d for s, d in pairs if not d.exists() or digest(d) != digest(s)]
+        bad = [d for s, d in pairs if unsafe_skill(d) or not d.exists() or digest(d) != digest(s)]
         path = AGENTS[agent].get("rules_file")
         if path:
             text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -210,10 +227,11 @@ def uninstall(standalone_only=False):
     manifest, kept = load(), []
     managed = {str(d) for _, d in items("standalone")}
     for name, known in list(manifest.items()):
-        if standalone_only and name not in managed:
+        target = Path(name)
+        if unsafe_skill(target) or (standalone_only and (
+                name not in managed or (target == SHARED / "dev" and (target / "references").is_dir()))):
             continue
         del manifest[name]
-        target = Path(name)
         if target.exists() and not target.is_symlink() and digest(target) == known:
             remove(target)
         elif target.exists():
@@ -270,11 +288,11 @@ def main():
         help="Install or check the shared Playwright and Chromium runtime.",
     )
     args = parser.parse_args()
+    if "standalone" in args.agent and len(args.agent) != 1:
+        parser.error("Manage standalone separately")
     if args.with_playwright and args.command == "uninstall":
         parser.error("--with-playwright supports install and status only")
     if args.command == "uninstall":
-        if "standalone" in args.agent and len(args.agent) != 1:
-            parser.error("Uninstall standalone separately")
         uninstall(args.agent == ["standalone"])
         return
     if "standalone" in args.agent:

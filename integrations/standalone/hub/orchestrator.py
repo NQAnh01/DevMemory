@@ -29,6 +29,8 @@ def register(commands):
     for name in ("dispatch-resume","dispatch-reconcile","dispatch-status"):
         part=commands.add_parser(name)
         part.add_argument("run")
+        if name=="dispatch-resume":
+            part.add_argument("--retry-rejected",action="store_true")
         if name!="dispatch-status":
             part.add_argument("job")
     commands.add_parser("routes")
@@ -114,6 +116,7 @@ def prepare(engine,hub,args,request):
     grant["cases"]=factory.validate_cases(r,t,request)
     grant["prompt"]=clean(json.dumps(dict(task=args.task,goal=t["goal"],regions=t["regions"],
         criteria={k:r["plan"]["ac"][k] for k in t["criteria"]},brief=request["brief"],
+        **({"access":r["plan"]["conventions"]["access"]} if r["plan"].get("conventions",{}).get("access") in ("sql","eloquent") else {}),
         instruction=maintenance.BRIEF+' Return only JSON {"files":{"approved/path":"complete replacement text"}}. No tools.'),
         ensure_ascii=False,separators=(",",":")))
     require(request["lease"] not in grant["prompt"],"Lease disclosure")
@@ -201,7 +204,7 @@ def start_call(hub,job,g,key,item):
 
 def finish(hub,job,g,item,call,result,cid,elapsed):
     kind=result["status"]
-    require(kind in ("ok","quota","login"),"Unknown provider state")
+    require(kind in ("ok","quota","login","rejected"),"Unknown provider state")
     with hub.db() as db:
         row,_=read_job(db,hub,g["run"],job)
         require(row["state"]=="RUNNING","Stale attempt")
@@ -209,6 +212,9 @@ def finish(hub,job,g,item,call,result,cid,elapsed):
                    (kind,cid,result.get("reset"),call))
         db.execute("UPDATE calls SET status=?,sent=?,received=?,ms=? WHERE rowid=?",
                    ("ok" if kind=="ok" else "cli:"+kind,result.get("sent"),result.get("received"),elapsed,call))
+        if kind=="rejected":
+            move(db,job,"WAITING","Rejected proposal, resume after inspection")
+            return
         if kind!="ok":
             db.execute("INSERT OR REPLACE INTO cli_pools VALUES(?,?,?)",
                        (item["pool"],kind,result.get("reset")))
@@ -259,11 +265,16 @@ def run_job(engine,hub,run,job):
                     r,files=validate(engine,hub.project,g,db)
                 require(workers.profile(workers.policy(),key,hub.project)==item,"Policy changed")
                 if result["status"]=="ok":
-                    factory.submit_candidate(deepcopy(r),g["task"],payload(g,r,result["answer"]),files)
+                    try:
+                        factory.submit_candidate(deepcopy(r),g["task"],payload(g,r,result["answer"]),files)
+                    except ValueError:
+                        result=dict(result,status="rejected")
                 finish(hub,job,g,item,call,result,cid,int((time.monotonic()-start)*1000))
             except (ValueError,OSError,TypeError,KeyError,IndexError,AttributeError,subprocess.SubprocessError):
                 raise ValueError("BLOCKED: uncertain or invalid worker result. Inspect dispatch-status "+run+
                                  " before dispatch-reconcile "+run+" "+job) from None
+            if result["status"]=="rejected":
+                raise ValueError("Rejected proposal. Inspect dispatch-status before dispatch-resume "+run+" "+job)
             if result["status"]=="ok":
                 break
         else:
@@ -337,6 +348,12 @@ def execute(engine,root,project,args):
         with scheduler.lock(hub,job):
             if args.command=="dispatch-reconcile":
                 return reconcile(hub,args)
+            if args.command=="dispatch-resume":
+                with hub.db() as db:
+                    last=db.execute("SELECT result FROM cli_attempts WHERE job=? ORDER BY call_id DESC LIMIT 1",(job,)).fetchone()
+                if last and last[0]=="rejected":
+                    require(getattr(args,"retry_rejected",False),"Inspect rejection, then explicitly retry with --retry-rejected")
+                    factory.confirm(dict(id=job,run=args.run),"retry-rejected")
             return run_job(engine,hub,args.run,job)
     except (Exception,KeyboardInterrupt) as exc:
         if getattr(args,"run",None):

@@ -2,6 +2,12 @@
 
 This file tracks the Standalone workflow on `feature/agents`. The version numbers describe product milestones. They do not imply published package versions, Git tags or deployments. DevMemory Server has a separate lifecycle.
 
+## 3.8.1 — Maintenance verification (local candidate)
+
+- Bind behavioral grants to exact regions and check contracts, writes, comparison semantics, UI, imports and migration field descriptions. Record local data access patterns and caller coverage.
+- Require a frozen invariant for external static callers. Block unresolved high-risk links and unsupported QA categories. Match approved observations to cases and surface unsuccessful verdicts to shells.
+- Track hidden configuration metadata during Native work. Require explicit retry of rejected worker output after confirmed teardown. Reapprove older execution plans before applying changes. See the [upgrade and evidence guide](../DEVAGENT.md).
+
 ## 3.8 — Maintenance safety
 
 This delivery includes the previously local 3.7 and 3.7.1 changes. Upgrade directly from 3.6. Do not apply those patches on top of this revision.

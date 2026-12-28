@@ -204,7 +204,7 @@ def related(files):
                 target = "app/" + dep.replace("\\", "/") + ".php"
                 if target in files and target not in edges[name]:
                     edges[name].append(target)
-            if re.search(r"Route::(?:group|prefix|resource|apiResource)|->(?:observe|dispatch)\(", src):
+            if re.search(r"Route::(?:group|prefix|resource|apiResource)|->(?:observe|dispatch|bind|singleton|listen)\(|\b(?:Event::listen|call_user_func|app|resolve)\s*\(|->\$\w+", src):
                 unresolved.add(name)
             for verb, uri in re.findall(r"""Route::(get|put|post|patch|delete)\(\s*['"]([^'"]+)""", src, re.I):
                 uri = uri.strip("/")
@@ -226,8 +226,8 @@ def related(files):
     return edges, sorted(unresolved)
 
 
-def affected(files, roots, classify=False):
-    edges, unresolved = related(files)
+def affected(files, roots, classify=False, graph=None):
+    edges, unresolved = graph if graph is not None else related(files)
     neighbors = {}
     for src, targets in edges.items():
         for dst in targets:

@@ -94,8 +94,12 @@ def diagnose(engine, project, run, draft=None, qa=False):
                       paired=len(r.get("recovery",{}).get("members",{})) == 2,
                       approval=bool(r.get("approval") and r.get("approval") == r.get("package")),
                       blockers=problems)
+        if r.get("plan") and r["plan"].get("maintenance_version")!="3.8.1":
+            problems.append("Legacy plan: reopen Phase 1 before execution")
         try:
             current, files = snapshot(engine.folder)
+            if r.get("native") and r.get("integrity")!=digest(files.integrity):
+                problems.append("Hidden configuration drift or missing integrity baseline")
             result["changed"] = drift(r, current)
             result["baseline"] = r["baseline"]
             result["current"] = digest(current)
@@ -196,12 +200,12 @@ def begin_native(r, files, data):
     regions = data["regions"]
     require(all(isinstance(value,list) and value and all(isinstance(pair,list)
                 for pair in scope.ranges(value)) for value in regions.values()), "Malformed native regions")
-    maintenance.validate(files,regions,data.get("maintenance",{}))
+    maintenance.authorize(files,regions,data.get("replacements",{}),data.get("maintenance",{}))
     scope.validate(files, regions, data.get("replacements",{}))
     require(not regions.keys() & factory.inventory_files(files), "Existing tests are read-only")
     require(sum(files.sizes.get(p,0) for p in regions) <= MAX_INPUT, "Native scope too large")
     originals = {p:clean(files[p][0].decode()) for p in regions if p in files}
-    r.update(execution="native",state="native",native=data)
+    r.update(execution="native",state="native",native=data,integrity=digest(files.integrity))
     return originals
 
 
@@ -221,12 +225,13 @@ def native_check(r, current, files, evidence):
     problems = []
     impact = {}
     try:
+        require(r.get("integrity")==digest(files.integrity),"Hidden configuration drift or missing integrity baseline")
         require(changes and set(changes) <= data["regions"].keys(), "Empty or outside approved scope")
         require(all(p in files and current[p][1] == old.get(p,[None,0o644])[1] for p in changes),
                 "Deletion or mode change")
         edited={p:clean(files[p][0].decode()) for p in changes}
         scope.check(originals,data["regions"],edited,data.get("replacements"))
-        impact=maintenance.inspect(originals,edited,data.get("maintenance",{}))
+        impact=maintenance.inspect(originals,edited,data.get("maintenance",{}),profile=maintenance.conventions(originals,originals))
     except (ValueError, OSError) as error:
         problems.append(str(error))
     cases = {k:dict(expected=v,status="NOT RUN") for k,v in data["cases"].items()}
@@ -300,6 +305,8 @@ def execute(engine, project, args):
                 data = read_body(selected,folder) if selected else {}
             if action not in ("refresh","native-close","managed"):
                 require(digest(current)==r["baseline"], "Baseline drift")
+            if action in ("managed","native-close") and r.get("native"):
+                require(r.get("integrity")==digest(files.integrity),"Hidden configuration drift or missing integrity baseline")
             if action == "native":
                 originals_by_root[folder] = begin_native(r,files,data)
                 factory.check_overlaps(db,key,run,data["regions"])
@@ -391,7 +398,8 @@ def execute(engine, project, args):
         proposal = {str(p):r for p,_,r,_ in rows}
         factory.confirm(dict(id=digest(proposal), proposed=proposal), action)
         for folder,key,r,current in rows:
-            require(snapshot(folder)[0] == current, "Drift during confirmation")
+            latest,observed=snapshot(folder)
+            require(latest == current and (not r.get("native") or digest(observed.integrity)==r.get("integrity")), "Drift during confirmation")
             save(engine,db,key,r,action,current)
             if action == "native":
                 with (Path(r["reports"]) / "native-originals.json").open("x") as stream:

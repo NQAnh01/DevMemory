@@ -120,11 +120,36 @@ def payload(files, paths):
 def snapshot(root):
     require(os.name == "posix", "BLOCKED: descriptor isolation unavailable")
     files = Sources(root)
+    files.integrity = {}
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+    def config_tree(fd,prefix):
+        require(prefix.count("/") < 64, "Configuration directory too deep")
+        for name in os.listdir(fd):
+            if not visible(name):
+                continue
+            info=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            files.integrity[digest(os.fsencode(prefix+name))]=[info.st_ino,info.st_ctime_ns,info.st_size,info.st_mode]
+            if stat.S_ISDIR(info.st_mode):
+                child=os.open(name,flags | os.O_DIRECTORY,dir_fd=fd)
+                try:
+                    config_tree(child,prefix+name+"/")
+                finally:
+                    os.close(child)
 
     def walk(fd, prefix):
         require(prefix.count("/") < 64, "Directory too deep")
         for part in sorted(os.listdir(fd)):
+            if part.startswith(".") and part not in (".git",".env",".ssh",".aws",".devagent",".venv",".cache") and not part.startswith(".env."):
+                info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                key = digest(os.fsencode(prefix+part))
+                files.integrity[key] = [info.st_ino,info.st_ctime_ns,info.st_size,info.st_mode]
+                if part == ".github" and stat.S_ISDIR(info.st_mode):
+                    child = os.open(part,flags | os.O_DIRECTORY,dir_fd=fd)
+                    try:
+                        config_tree(child,prefix+part+"/")
+                    finally:
+                        os.close(child)
             if not visible(part):
                 files.skipped["private/runtime"] += 1
                 continue

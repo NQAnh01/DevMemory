@@ -11,7 +11,7 @@ from app.workflow.engine import require
 
 BRIEF = ("Match local patterns. Reuse compatible helpers. Preserve callers, contracts, effects, "
          "nulls and UI. Only approved edits. No cleanup, formatting or unapproved comments.")
-MANIFESTS = {"composer.json", "composer.lock", "package.json", "package-lock.json",
+MANIFESTS = {"bun.lock", "bun.lockb", "gemfile", "gemfile.lock", "build.gradle", "pnpm-workspace.yaml", "composer.json", "composer.lock", "package.json", "package-lock.json",
              "yarn.lock", "pnpm-lock.yaml", "pyproject.toml", "poetry.lock", "uv.lock",
              "pipfile", "pipfile.lock", "go.mod", "go.sum", "cargo.toml", "cargo.lock"}
 SIGNALS = {
@@ -23,6 +23,12 @@ SIGNALS = {
     "architecture": r"\b(?:interface|trait)\s+\w+|\bclass\s+\w*(?:Service|Repository|Factory|Adapter)\b",
     "access": r"\b(?:DB::(?:raw|select|table)|whereRaw|selectRaw|Eloquent|PDO|SELECT\s+.+?\s+FROM)",
 }
+SIGNALS["effects"] += r"|\b(?:create|updateOrCreate|firstOrCreate|save(?:Quietly)?|update|delete|destroy|upsert|insert(?:GetId|OrIgnore)?|increment|decrement|attach|detach|sync|push|restore|forceDelete|truncate)\s*\("
+SIGNALS["database"] += r"|\b(?:DROP INDEX|INSERT INTO|DELETE FROM|UPDATE\s+\w+\s+SET|FOR UPDATE|lock\s*\()"
+SIGNALS["values"] += r"|(?<![=!<>])(?:===?|!==?)(?!=)|\b(?:empty|isset|array_filter|round|ceil|floor|setTimezone|Boolean|parseInt)\s*\(|\((?:int|float|bool|string)\)"
+SIGNALS["fallback"] += r"|\|\||\?\."
+SIGNALS["access"] += r"|\b[A-Z]\w*::(?:query|where|find|with)\s*\("
+SIGNALS["architecture"] += r"|\b(?:abstract\s+class|class\s+\w*(?:Helper|Manager|Provider|Builder|Facade))\b"
 KINDS = set(SIGNALS) | {"comments","dependencies","signature","ui","imports"}
 DECL = re.compile(r"\b(?:function|def)\s+&?\s*(\w+)\s*\([^)]*\)(?:[ \t]*(?:->|:)[ \t]*[?\w|]+(?=\s*[:{;]))?")
 TOKENS = re.compile(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\x60(?:\\.|[^\x60\\])*\x60|(?P<comment>/\*[\s\S]*?\*/|<!--.*?-->|//[^\n]*|\#(?!\[)[^\n]*)""",re.S)
@@ -75,8 +81,10 @@ def migration_header(text,notes):
     require(re.search(r"[a-zA-Z]{3}",body) and all(not ch.isalpha() or ch.isascii() for ch in body)
             and re.match(r"\s*(?:return\s+new\s+)?(?:final\s+)?class\b",text.partition(note)[2]),
             "Expected an English field block above migration class")
-    for field in re.findall(r"""\$table->(?:string|integer|bigInteger|unsignedBigInteger|boolean|text|foreignId|decimal|date|timestamp|json|uuid|enum)\(\s*['"]([\w]+)['"]""",text):
-        require(re.search(r"\b"+re.escape(field)+r"\b",body),"Missing field in migration header: "+field)
+    require(not re.search(r"\$table\s*->\s*\w+\s*\(\s*\$",text),
+            "Dynamic migration fields require explicit declarations")
+    for field in re.findall(r"""\$table\s*->\s*(?!(?:index|unique|foreign|primary|drop\w*|rename\w*)\b)\w+\s*\(\s*['"]([\w]+)['"]""",text):
+        require(len(re.findall(r"\b"+re.escape(field)+r"\b\s*[-:–]\s*[A-Za-z][^\n*]{4,}",body))==1,"Missing field in migration header: "+field)
 
 
 def signals(path,before,after):
@@ -88,6 +96,16 @@ def signals(path,before,after):
             continue
         left,right=old[a:b],new[c:d]
         hunks.append([a+1,b-a,c+1,d-c])
+        if path.endswith((".php",".vue",".js",".ts",".jsx",".tsx")):
+            keys=r"""['"]([\w.-]+)['"]\s*=>|(?:^|[,{])\s*['"]?([\w.-]+)['"]?\s*:(?!:)"""
+            if re.findall(keys,"\n".join(left))!=re.findall(keys,"\n".join(right)):
+                flags.add("contract")
+            if any(re.search(r"\b(?:message|error_code|statusCode|toArray|JsonResource)\b",s) for s in left+right):
+                flags.add("contract")
+        if path.endswith((".vue",".jsx",".tsx")) and any(
+                re.search(r"""['"\x60]|\b(?:computed|watch|visible|enabled|can\w+|show\w+|ref|reactive)\b""",s)
+                for s in left+right):
+            flags.add("ui")
         for key,pattern in SIGNALS.items():
             if [s.strip() for s in left if re.search(pattern,s,re.I)] != [
                     s.strip() for s in right if re.search(pattern,s,re.I)]:
@@ -101,6 +119,13 @@ def signals(path,before,after):
         flags.add("imports")
     if before and Counter(m.group() for m in DECL.finditer(before)) - Counter(m.group() for m in DECL.finditer(after)):
         flags.add("signature")
+    if not before and path.endswith((".js",".jsx",".ts",".tsx",".vue")) and re.search(
+            r"""(?m)^\s*import\s+(?:[^\n'"]*?from\s*)?['"](?![./])""",after):
+        flags.add("imports")
+    if path.endswith((".js",".jsx",".ts",".tsx",".vue")):
+        modules=r"""(?:require|import)\s*\(\s*['"]([^'"]+)"""
+        if set(re.findall(modules,after))-set(re.findall(modules,before)):
+            flags.add("imports")
     notes=comments(path,after)
     if migration(path) and path.lower().endswith(".php"):
         migration_header(after,notes)
@@ -109,7 +134,31 @@ def signals(path,before,after):
     return flags,hunks
 
 
-def inspect(files,changes,permissions):
+def authorize(files,regions,replacements,permissions):
+    from .scope import ranges
+    validate(files,regions,permissions)
+    for path, grants in permissions.items():
+        if set(grants)-{"comments"}:
+            require(all(str(a) in replacements.get(path,{}) for a,b in ranges(regions[path])),
+                    "Bind behavioral permission to exact approved region replacements: "+path)
+
+
+def conventions(files,paths):
+    usage=Counter()
+    helpers=set()
+    for path in sorted(paths):
+        if path not in files or not path.endswith((".php",".vue",".ts",".js")):
+            continue
+        text=files[path][0].decode()
+        usage["sql"]+=len(re.findall(r"\b(?:DB::(?:raw|table|select)|whereRaw|selectRaw|PDO)\b",text))
+        usage["eloquent"]+=len(re.findall(r"\b(?!DB::)[A-Z]\w*::(?:query|where|with|find)\b",text))
+        helpers.update(DECL.findall(text))
+    styles=[name for name,count in usage.items() if count]
+    return dict(access=styles[0] if len(styles)==1 else "mixed" if styles else "unknown",
+                helpers=sorted(helpers)[:20])
+
+
+def inspect(files,changes,permissions,tests=(),profile=None):
     validate(files,changes,{p:v for p,v in permissions.items() if p in changes})
     results={}
     for path,text in changes.items():
@@ -119,8 +168,13 @@ def inspect(files,changes,permissions):
         if "dependencies" in allowed:
             flags.add("dependencies")
         guarded=flags if path in files else flags & {"comments","architecture","dependencies","fallback"}
-        if path not in files and not migration(path) and not path.endswith("Test.php"):
+        guarded |= flags & {"imports","contract"}
+        if path not in files and not migration(path) and not (path in tests and re.fullmatch(r"tests/(?:\w+/)*\w+Test\.php",path)):
             guarded=guarded | (flags & {"database","effects"})
+        if "access" in flags and profile and profile["access"] in ("sql","eloquent"):
+            style=conventions({path:(text.encode(),420)},[path])["access"]
+            if style not in ("unknown",profile["access"]):
+                guarded.add("access")
         require(not guarded-set(allowed),"Phase 1 permission required for "+path+": "+", ".join(sorted(guarded-set(allowed))))
         results[path]=dict(hunks=hunks,signals=sorted(flags),permissions=sorted(allowed))
     return results
@@ -139,6 +193,15 @@ def report(r,details,files):
           "QA "+native.get("verdict",qa.get("verdict","NOT RUN")),
           "Review "+r.get("review","PENDING"),"## Changed regions",
           "Ranges show old start, removed lines, new start, added lines."]
+    rows.extend(["## Integrity coverage",
+        "Tracked source files "+str(len(files) if files is not None else "NOT CHECKED"),
+        "Hidden configuration metadata "+("checked" if native and r.get("integrity") and not native.get("scope_errors") else "NOT VERIFIED"),
+        "Excluded from source context: hidden files, credentials, runtime data and configured exclusions.",
+        "Rejected attempts: consult dispatch history. Direct IDE edits are not intercepted.",
+        "Caller review "+str(r.get("plan",{}).get("caller_review","NOT CHECKED")),
+        "Local conventions "+str(r.get("plan",{}).get("conventions","NOT CHECKED")),
+        "Unverified: dynamic callers, side-effect order and semantic equivalence."])
+    rows.extend("Scope error: "+s for s in native.get("scope_errors",[]))
     for path in sorted(changed):
         item=details.get(path)
         rows.append(path+" "+(str(item) if item else "NOT CHECKED"))
@@ -149,6 +212,7 @@ def report(r,details,files):
         for path in sorted(changed):
             callers=sorted(name for name,targets in edges.items() if path in targets)
             rows.append(f"{path} · {len(callers)} direct references · "+", ".join(callers[:25]))
+        rows.append("Unresolved examples: "+", ".join(unresolved[:15]))
         rows.append(f"Unresolved or skipped project files: {len(unresolved)}. Check dynamic calls manually.")
     rows.append("## Characterization")
     rows.append("Compare each result with the frozen expected value in QC_TEST_PLAN.md." if not native

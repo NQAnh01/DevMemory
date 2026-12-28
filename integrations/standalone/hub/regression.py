@@ -66,7 +66,7 @@ def verified(r):
             and r["approval"]==r["package"]==factory.package(r)
             and r["candidate"]==digest([r["package"],r["changes"]])
             and r["cases"] and r["suite"]==digest(r["cases"]), "Reviewed Managed suite required")
-    factory.verify_receipt(r)
+    factory.verify_receipt(r,replay=True)
     expected = lifecycle.manifest(r)
     for p,text in r["changes"].items():
         expected[p] = [digest(text.encode()),expected.get(p,[None,0o644])[1]]
@@ -243,4 +243,6 @@ def execute(engine,project,args):
         verdicts = {row["verdict"] for row in results}
         verdict = ("NOT RUN" if not results else "FAIL" if "FAIL" in verdicts else
                    "BLOCKED" if verdicts!={"PASS"} else "PASS")
-        return dict(verdict=verdict,attempts=results,approval=False,scope="registered tests only")
+        if verdict=="PASS" and args.failed:
+            verdict="PARTIAL"
+        return dict(verdict=verdict,attempts=results,approval=False,scope="failed cases only" if args.failed else "registered tests only")

@@ -137,6 +137,9 @@ def build(engine, project, args):
                   baseline_changed=current!=r["baseline"],gate1=bool(r.get("gate1")),
                   approval=bool(r.get("approval") and r.get("approval")==r.get("package")),
                   peers=r.get("recovery",{}).get("members",{}))
+    if r.get("native") and r.get("integrity")!=digest(files.integrity):
+        result.update(baseline_changed=True,next="check hidden configuration drift")
+        current=digest([current,files.integrity])
     if result["baseline_changed"] and result["execution"]=="managed" and r["state"] not in CLOSED:
         result["next"]="check drift before proceeding"
     with closing(engine.connect()) as db, db:

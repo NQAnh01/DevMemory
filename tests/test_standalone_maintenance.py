@@ -67,3 +67,73 @@ def test_manifest_exception_does_not_authorize_value_changes():
     with pytest.raises(ValueError,match="values"):
         m.inspect({"composer.lock":(b"{}",420)},{"composer.lock":"[]"},
                   {"composer.lock":{"dependencies":"Update one approved dependency"}})
+
+
+@pytest.mark.parametrize("path,old,new,kind",[
+    ("Order.php",'return ["ok" => $x];','return ["no" => $x];',"contract"),
+    ("Order.php","return $n === 1;","return $n == 1;","values"),
+    ("Order.php","return $n !== 1;","return $n != 1;","values"),
+    ("Order.php","return $n;","return empty($n);","values"),
+    ("Order.vue",'const title = "Approve";','const title = "Decline";',"ui"),
+    ("Order.vue","const enabled = canBuy;","const enabled = canSell;","ui"),
+    ("Order.js","return item;","return item || defaultItem;","fallback"),
+    ("Order.js","run();","require('external');","imports"),
+    ("Order.php","run();","class SalesHelper {}","architecture"),
+    ("Order.php","run();","DB::statement('DROP INDEX idx');","database"),
+    ("bun.lock","old","new","Dependency"),
+])
+def test_maintenance_regressions(path,old,new,kind):
+    with pytest.raises(ValueError,match=kind):
+        m.inspect({path:(old.encode(),420)},{path:new},{})
+
+
+@pytest.mark.parametrize("path,statement",[
+    ("app/AnythingTest.php","dispatch($job);"),
+    ("app/Order.php","Order::create($values);"),
+    ("app/Order.php","$item->decrement('stock');"),
+    ("app/Order.php","$order->save();"),
+    ("app/Order.php","Order::where('id',$id)->delete();"),
+    ("tests/OrderTest.php","dispatch($job);"),
+])
+def test_new_production_effects(path,statement):
+    with pytest.raises(ValueError,match="effects"):
+        m.inspect({},{path:"<?php\n"+statement},{})
+
+
+def test_behavior_grant_pins_each_region():
+    from integrations.standalone.hub import scope
+    files={"A.php":(b"dispatch($a);\nkeep();\ndispatch($b);\n",420)}
+    regions={"A.php":[[1,1],[3,3]]}
+    permission={"A.php":{"effects":"Only change the approved jobs"}}
+    edits={"A.php":{"1":"dispatch($c);\n"}}
+    with pytest.raises(ValueError,match="exact approved"):
+        m.authorize(files,regions,edits,permission)
+    edits["A.php"]["3"]="dispatch($d);\n"
+    m.authorize(files,regions,edits,permission)
+    with pytest.raises(ValueError,match="Different from approved"):
+        scope.check(files,regions,{"A.php":"dispatch($c);\nkeep();\ndispatch($e);\n"},edits)
+
+
+def test_local_style_and_reuse():
+    files={"Order.php":(b"function getOrder() {return Order::query();}",420)}
+    profile=m.conventions(files,files)
+    assert profile==dict(access="eloquent",helpers=["getOrder"])
+    with pytest.raises(ValueError,match="access"):
+        m.inspect(files,{"New.php":"<?php DB::table('orders');"},{},profile=profile)
+    assert m.conventions({},[])["access"]=="unknown"
+
+
+def test_report_discloses_blind_spots():
+    r=dict(id="r",baseline="b",changes={},tasks={},cases=[])
+    report=m.report(r,{}, {})
+    for label in ("NOT VERIFIED","Excluded","Rejected attempts","dynamic callers","Local conventions"):
+        assert label in report
+
+
+@pytest.mark.parametrize("field",["unsignedInteger","unsignedSmallInteger","string","dateTimeTz"])
+def test_field_explanation_required(field):
+    path="database/migrations/create_orders.php"
+    src='<?php\n/** abc */\nreturn new class extends Migration {\n$table->'+field+'("quantity");\n};'
+    with pytest.raises(ValueError,match="quantity"):
+        m.inspect({},{path:src},{})
+    m.inspect({},{path:src.replace("abc","quantity - Stock on hand.")},{})

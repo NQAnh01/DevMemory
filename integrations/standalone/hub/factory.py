@@ -157,7 +157,7 @@ def close_discovery(r, data, files):
         p for p in files if Path(p).name in ("AGENTS.md", "PLAN.md", "PHASE.md", "TASKS.md")}
     missing = required - {f.file for f in d.facts}
     require(not missing, "Missing caller, dependency or rule evidence: " + ", ".join(sorted(missing)[:30]))
-    unresolved = {p for p in unresolved if not d.resolutions.get(p,"").strip()}
+    unresolved = {p for p in unresolved if len(d.resolutions.get(p,"").strip())<12}
     require(not unresolved, "Resolve dynamic links and skipped files: " + ", ".join(sorted(unresolved)[:30]))
     if r.get("context"):
         r.setdefault("known_facts", []).extend(r["context"]["facts"])
@@ -316,6 +316,7 @@ def prepare(r, data, files):
                     require(ac.given.split("::")[0] in plan.regression_files and ac.then == "PASS",
                             "Freeze PHPUnit tests and expect PASS")
                     suites.check_method(files, ac.given)
+                    raise ValueError("Use explicit suites with approved PHPUnit observations")
                 else:
                     require(json.loads(ac.given)["component"] in plan.inputs, "Missing Vue component")
     require(set(plan.invariants) == {k for k, ac in plan.ac.items() if "regression" in ac.coverage},
@@ -345,13 +346,25 @@ def prepare(r, data, files):
         ids.update(task.criteria)
         tasks[task.id] = dict(**task.model_dump(), paths=list(task.regions),
                               state="todo", repairs=0)
+    for task in plan.tasks:
+        maintenance.authorize(files,task.regions,task.replacements,
+                              {k:v for k,v in plan.maintenance.items() if k in task.regions})
     maintenance.validate(files,paths,plan.maintenance)
     require(paths <= set(r["context"]["roots"]), "Scope outside discovery")
-    from .navigation import affected
-    impacted, _ = affected(files, paths)
-    inventory = inventory_files(files)
+    from .navigation import affected, related
+    graph=related(files)
+    impacted, unresolved = affected(files, paths, graph=graph)
+    if plan.risk=="high":
+        require(not unresolved, "High risk dynamic callers need an isolated scope or verified static mapping")
+    inventory=inventory_files(files)
+    shared={src for src,targets in graph[0].items() if paths.intersection(targets)}-paths-inventory
+    require(shared <= {proof.file for proof in plan.invariants.values()},
+            "Missing regression invariant for external callers: "+", ".join(sorted(shared)[:15]))
+    if shared:
+        require("regression" in coverage and len(plan.reuse.strip())>=12 and len(plan.impact.strip())>=12,
+                "Document shared helper reuse and caller compatibility")
     require(set(plan.new_tests) <= paths - files.keys() and
-            all(test_file(p) and p.endswith("Test.php") for p in plan.new_tests),
+            all(re.fullmatch(r"tests/(?:\w+/)*\w+Test\.php",p) for p in plan.new_tests),
             "New test must be a scoped new PHPUnit file")
     protected = (inventory & impacted) | set(plan.regression_files)
     require(not paths.intersection(inventory), "Existing tests are read-only")
@@ -376,6 +389,10 @@ def prepare(r, data, files):
     restore_independent(r, tasks, plan, files)
     r.update(plan=plan.model_dump(), tasks=tasks, risk=plan.risk,
              plan_version=r["version"] + 1, state="awaiting_approval")
+    r["plan"]["caller_review"]=dict(external_callers=len(shared),unresolved=sorted(unresolved)[:15],
+                                     unresolved_count=len(unresolved))
+    r["plan"]["maintenance_version"]="3.8.1"
+    r["plan"]["conventions"]=maintenance.conventions(files,set(plan.inputs)-inventory)
     if adapter:
         r["plan"]["adapter"] = adapter
     r["package"] = package(r)
@@ -413,13 +430,14 @@ def submit_candidate(r, task, data, files):
     for proof in r["plan"]["invariants"].values():
         require(proof["quote"] in [line.strip() for line in proposed[proof["file"]][0].decode().splitlines()],
                 "Legacy invariant removed")
-    maintenance.inspect(files,changes,r["plan"].get("maintenance",{}))
+    maintenance.inspect(files,changes,r["plan"].get("maintenance",{}),r["plan"].get("new_tests",[]),r["plan"].get("conventions"))
     cases = validate_cases(r, t, data)
     if r["plan"].get("suites"):
         for suite in r["plan"]["suites"]:
             for tc in suite["cases"]:
                 if tc["action"] == "phpunit" and tc["input"].split("::")[0] in changes:
                     suites.check_method(proposed, tc["input"])
+                    sandbox.binding(tc,r["plan"]["ac"][tc["ac"]],proposed)
         added = {p:v for p,v in changes.items() if p in r["plan"]["new_tests"]}
         require(t.get("locked_tests",added) == added, "Cannot change locked test source")
         t["locked_tests"] = added
@@ -438,8 +456,9 @@ def receipt(r):
                    qa["results"], qa["image"], qa["nonce"], qa.get("baseline_evidence"), qa.get("ledger"), qa.get("checks", {})])
 
 
-def verify_receipt(r):
+def verify_receipt(r, *, replay=False):
     qa = r.get("qa", {})
+    require(replay or r.get("plan",{}).get("maintenance_version")=="3.8.1","Legacy QA needs a fresh plan and verification")
     require(r.get("protocol") == 6 and qa.get("verdict") == "PASS"
             and qa["candidate"] == r["candidate"] and qa["suite"] == digest(r["cases"])
             and qa["stdout_hash"] == digest(qa["stdout"].encode())
@@ -522,7 +541,7 @@ def ledger_rows(root, project, run):
                 JOIN cli_jobs j ON j.id=a.job JOIN calls x ON x.rowid=a.call_id
                 JOIN calls y ON y.rowid=b.call_id JOIN proposals p ON p.call_id=y.rowid
                 WHERE j.project=? AND j.run=? AND j.state='SUBMITTED'
-                AND a.result IN ('quota','login') AND b.result='ok' AND b.call_id>a.call_id
+                AND a.result IN ('quota','login','rejected') AND b.result='ok' AND b.call_id>a.call_id
                 AND x.status='cli:'||a.result AND y.status='ok' AND a.nonce<>b.nonce
                 AND length(a.container)=64 AND length(b.container)=64
                 AND x.mid='cli:'||a.profile AND y.mid='cli:'||b.profile
@@ -545,7 +564,7 @@ def check_role(r, role):
               {"tester", "reviewer", "verifier", "documentation"})
     require(role in phases[r["index"]], "Wrong role for phase")
     if r["index"]:
-        require(r["plan"]["offload"] and r["approval"] == package(r),
+        require(r["plan"].get("maintenance_version")=="3.8.1" and r["plan"]["offload"] and r["approval"] == package(r),
                 "Offload outside approved plan")
 
 
@@ -880,9 +899,11 @@ class Factory(Engine):
                 if action in ("approve", "claim", "submit", "qa", "review"):
                     from .recovery import peer_check
                     peer_check(self, db, r, approving=action == "approve")
+                    if r.get("plan"):
+                        require(r["plan"].get("maintenance_version")=="3.8.1","Reopen Phase 1 for current safety checks")
                 if (action=="qa" or (action=="review" and data.get("decision")=="accept")) and r.get("plan") and r.get("changes"):
                     require(r.get("approval") == package(r), "Approval invalidated")
-                    r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}))
+                    r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}),r["plan"].get("new_tests",[]),r["plan"].get("conventions"))
                 if action == "qa":
                     # Commit a durable intent before starting the external runner.
                     # A crash must never result in a silent duplicate execution.
@@ -900,7 +921,7 @@ class Factory(Engine):
                 try:
                     transition(r, action, task, data, files, now)
                     if action=="submit":
-                        r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}))
+                        r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}),r["plan"].get("new_tests",[]),r["plan"].get("conventions"))
                     elif action in ("reopen","repair","plan"):
                         r.pop("legacy_impact",None)
                 except (KeyError, IndexError, TypeError, AttributeError, ValidationError) as exc:

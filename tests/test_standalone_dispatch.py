@@ -469,4 +469,11 @@ def test_worker_cannot_comment_even_with_exact_scope(job):
     with pytest.raises(ValueError):
         job.execute()
     assert job.engine.read(job.project,job.run)["tasks"]["A"]["state"]=="working"
-    assert job.execute("dispatch-status")[0]["state"]=="RUNNING"
+    row=job.execute("dispatch-status")[0]
+    assert row["state"]=="WAITING" and row["result"]=="rejected"
+    job.answer["calc.py"]=job.original.replace("x-y","x+y")
+    job.outcomes[:]=["ok"]
+    result=job.execute("dispatch-resume",job=row["job"],retry_rejected=True)
+    assert result["state"]=="SUBMITTED"
+    if os.getenv("DEVAGENT_QA_IMAGE"):
+        assert result["qa"]=="PASS"

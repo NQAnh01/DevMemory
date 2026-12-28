@@ -60,7 +60,7 @@ def test_local_workflow(tmp_path):
     )
     (local / "venv").symlink_to(sys.prefix)
 
-    def call(*args, cwd=project, body=None, error=None):
+    def call(*args, cwd=project, body=None, error=None, code=0):
         p = subprocess.run(
             [local / "bin/devagent", *args],
             cwd=cwd,
@@ -72,7 +72,7 @@ def test_local_workflow(tmp_path):
         if error:
             assert p.returncode and error in p.stderr, p
             return
-        assert not p.returncode, p.stderr
+        assert p.returncode==code, p.stderr
         return json.loads(p.stdout)
 
     def board(*args, cwd=project):
@@ -215,7 +215,7 @@ def verify(*args):
             driver.write_bytes(original_driver)
         call("qa", rid, str(r["version"]), error="interrupted QA")
         r = manual("reconcile", r["candidate"])
-    r = call("qa", rid, str(r["version"]))
+    r = call("qa", rid, str(r["version"]),code=2 if os.getenv("DEVAGENT_QA_IMAGE") else 3)
     assert r["state"] == "blocked"
     if os.getenv("DEVAGENT_QA_IMAGE"):
         assert r["qa"]["verdict"] == "FAIL", r["qa"]

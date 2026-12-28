@@ -54,9 +54,9 @@ def validate(plan, files):
                 path = json.loads(tc.input)["component"]
                 require(path in suite.inputs and (tc.category != "regression" or path in files),
                         "Missing Vue component")
+            fresh = tc.action=="phpunit" and tc.input.split("::")[0] in plan.new_tests
+            sandbox.binding(tc.model_dump(),plan.ac[tc.ac].model_dump(),None if fresh else files)
         actions = {tc.action for tc in suite.cases}
-        require(not any(tc.category == "concurrency" for tc in suite.cases) or actions == {"phpunit"},
-                "Concurrency requires a dedicated integration testcase")
         require(not actions.intersection({"phpunit","vue"}) or len(actions) == 1, "Mixed adapters")
         if "phpunit" in actions:
             require(methods == set(suite.tests), "Map every PHPUnit file")
@@ -123,10 +123,11 @@ def execute(r, files, baseline):
     verdicts = {v["verdict"] for v in reports.values()}
     verdict = "FAIL" if "FAIL" in verdicts else "BLOCKED" if "BLOCKED" in verdicts else "PASS"
     stdout = json.dumps({k:v["stdout"] for k,v in reports.items()}, sort_keys=True)
+    reasons = [key+": "+v["reason"] for key,v in reports.items() if v.get("reason")]
     require(len(set(v["container"] for v in reports.values() if v.get("container"))) ==
             sum(bool(v.get("container")) for v in reports.values()), "Repeated runner evidence")
     return dict(candidate=r["candidate"], suite=r["suite"], nonce=r["attempt"], results=results,
-                reports=reports, verdict=verdict, stdout=stdout, stdout_hash=digest(stdout.encode()),
+                reports=reports, verdict=verdict, **({"reason":" | ".join(reasons)[:1000]} if reasons else {}), stdout=stdout, stdout_hash=digest(stdout.encode()),
                 artifacts=artifacts, checks={}, audits={k:"NOT RUN" for k in sandbox.AUDITS},
                 image=[v["image"] for v in reports.values()],
                 container=[v.get("container") for v in reports.values()],

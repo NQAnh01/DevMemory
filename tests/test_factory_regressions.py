@@ -39,6 +39,8 @@ def test_discovery_php_vue_and_unknown(tmp_path):
     for override in (dict(facts=facts[:1]), dict(unknowns=["insufficient"]), {}):
         with pytest.raises(ValueError):
             f.close_discovery(r, dict(context, **override), files)
+    with pytest.raises(ValueError,match="Resolve dynamic"):
+        f.close_discovery(r,dict(context,resolutions={"client.vue":"?"}),files)
     context["resolutions"] = {"client.vue": "dynamicPath is separate read-only lookup"}
     f.close_discovery(r, context, files)
     assert r["gate1"]
@@ -119,7 +121,7 @@ def test_no_self_attested_evidence_or_unsupported_review():
 
 def test_artifact_tamper_and_audit(tmp_path):
     r = dict(protocol=6, reports=str(tmp_path), candidate="c", suite=digest([]), cases=[],
-             plan=dict(review_policy="local",audit_na={}), evidence={"changes.txt":digest(b"diff")},
+             plan=dict(maintenance_version="3.8.1",review_policy="local",audit_na={}), evidence={"changes.txt":digest(b"diff")},
              qa=dict(verdict="PASS", candidate="c", suite=digest([]), stdout="{}",
                      stdout_hash=digest(b"{}"), results={}, container="x", image="im", nonce="n"))
     r["receipt"] = f.receipt(r)

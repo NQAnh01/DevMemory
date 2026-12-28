@@ -1,4 +1,4 @@
-# DevAgent Standalone 3.8
+# DevAgent Standalone 3.8.1
 
 DevAgent coordinates an IDE session, scoped proposals, isolated tests and manual review. The default Managed workflow keeps project edits separate from approval. Native mode lets the IDE write locally under a user-approved scope, with weaker enforcement. Neither requires a DevMemory server.
 
@@ -86,6 +86,8 @@ An optional `maintenance` object belongs in the Phase 1 plan or Native scope. A 
 }
 ~~~
 
+For every grant except comments, pin the exact text of each affected region using the task's existing replacements map. For example, use `{"app/Order.php":{"12":"public function load($warehouseId)\n"}}` as the replacements value for a one-line region starting at line 12. Preserve the original line endings. For a new file pin the full text at key "1". Native scopes use the same map at the top level. The map and the task's AC IDs are part of Gate 2.
+
 Each grant covers one category in one approved file, within the existing region limits. Reasons must contain 12–500 characters. Never add exceptions automatically to clear a failing check. Permission does not override region checks, exact replacements, baseline hashes or protected tests.
 
 | Category | What to verify |
@@ -158,6 +160,14 @@ python -m pytest -q
 ~~~
 
 The examples cover synthetic Python, static HTML, selected PHPUnit methods and isolated Vue components with Playwright. They do not supply a full application stack. For business suites, specify each suite's image, inputs, tests and atomic cases. Existing tests are read-only. Declare new PHPUnit files in new_tests. Baseline regression cases must predate the candidate. UI evidence needs both viewports. A successful component check alone cannot prove API integration.
+
+Use one atomic AC per suite case. Match given, when and then to the exact input, action and expected output. For PHPUnit set given to the approved file::method and then to PASS. Set when to the exact direct assertion statements, one per line. The runner checks method text and the executed assertion count. Only normal and regression observations are supported by this adapter. Reject unrelated smoke checks during discovery. A matching observation alone does not establish business relevance. Concurrency stays blocked until an adapter can attest competing actors. The reserve adapter supports sequential retry with a repeated order.
+
+QA exit codes are 2 for failure and 3 for blocked, missing or partial execution. Native scope violations return 5. Diagnostic blockers retain exit 2. Always inspect the JSON. A successful submit alone grants no QA verdict.
+
+Old execution approvals require a new Phase 1 package. Keep the decision history. Older Native sessions without an integrity baseline require manual reconciliation before starting a fresh session. Native compares metadata of hidden entries and ordinary files under .github without collecting hidden contents. Excluded private/runtime trees and nested contents of other hidden directories are outside this check.
+
+After a confirmed worker exit with a rejected proposal, inspect dispatch-status. Only retry the same lease with explicit confirmation using devagent dispatch-resume RUN JOB --retry-rejected. Uncertain attempts still require reconciliation.
 
 Runner images must emit the expected result schema and evidence for each case. A missing case, skipped assertion, stale receipt, empty successful exit or unverified required audit cannot justify completion. Audit fields cover code, API, security, SAST and offload. Inspect actual cleanup scope before claiming zero leftovers.
 

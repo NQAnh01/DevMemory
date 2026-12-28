@@ -333,12 +333,15 @@ def evaluate(report, data, cases):
 
 
 def scenario(action, raw, category, kind):
+    require(category != "concurrency", "BLOCKED: no isolated competing actors adapter")
     if action == "phpunit":
+        require(category in ("normal","regression"), "BLOCKED: PHPUnit cannot attest retry, boundary or negative traces")
         require(kind == "FUNC-ONLY" and re.fullmatch(
             r"tests/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+Test\.php::test[A-Za-z0-9_]+", raw),
             "Expected frozen PHPUnit file::method")
         return
     if action == "vue":
+        require(category in ("normal","regression","retry"),"Unsupported Vue coverage")
         require(kind == "UI-CHANGE", "Vue requires UI verification")
         spec = json.loads(raw)
         require(isinstance(spec, dict) and set(spec) == {"component", "click", "observe"}
@@ -351,7 +354,7 @@ def scenario(action, raw, category, kind):
                 "Invalid Vue interaction")
         return
     if kind == "UI-CHANGE":
-        require(action == "read heading" and (raw == "page" or re.fullmatch(r"h[1-6]", raw)),
+        require(category in ("normal","regression") and action == "read heading" and (raw == "page" or re.fullmatch(r"h[1-6]", raw)),
                 "Unsupported UI observation")
     elif action == "legacy":
         require(raw == "constant" and category == "regression", "Legacy input ignored")
@@ -359,6 +362,10 @@ def scenario(action, raw, category, kind):
         values = json.loads(raw)
         require(isinstance(values, list) and len(values) == 2
                 and all(type(x) is int for x in values), "Expected two integers")
+        if category=="negative":
+            require(min(values)<0,"Expected negative operand")
+        if category=="boundary":
+            require(0 in values,"Expected zero boundary")
     elif action == "reserve":
         values = json.loads(raw)
         require(isinstance(values, list) and len(values) == 2 and type(values[0]) is int
@@ -366,11 +373,34 @@ def scenario(action, raw, category, kind):
                 and all(isinstance(v,list) and len(v)==2 and isinstance(v[0],str)
                         and v[0].strip() and type(v[1]) is int for v in values[1]),
                 "Expected stock and order sequence")
+        if category=="negative":
+            require(any(n<=0 or n>values[0] for _,n in values[1]),"Expected invalid order")
+        if category=="boundary":
+            require(any(n in (0,values[0],values[0]+1) for _,n in values[1]),"Expected inventory boundary")
         if category == "retry":
             require(any(x in values[1][:i] for i,x in enumerate(values[1])), "Retry has no duplicate order")
     else:
         raise ValueError("No reviewed input schema for action")
     require(category != "retry" or action == "reserve", "Retry requires order trace")
+
+
+def binding(tc, ac, files):
+    require(ac["given"] == tc["input"] and ac["then"] == tc["expected"]
+            and ac["coverage"] == [tc["category"]], "Unbound AC observation")
+    if tc["action"] != "phpunit":
+        require(ac["when"] == tc["action"], "Different AC action")
+        return
+    path,method=tc["input"].split("::")
+    lines=[line.strip() for line in ac["when"].splitlines() if line.strip()]
+    require(lines and all(re.fullmatch(r"\$this->assert(?:Same|True|False|InstanceOf)\([^;{}]*\w+\([^;{}]*\)[^;{}]*\);",line)
+                          for line in lines), "Expected approved direct PHPUnit assertions")
+    if files is not None:
+        text=files[path][0].decode()
+        bodies=re.findall(r"(?m)^\s*(?:public\s+)?function\s+"+re.escape(method)+
+                          r"\s*\(\s*\)\s*(?::\s*void\s*)?\{([^{}]*)\}",text)
+        require(len(bodies)==1 and [s.strip() for s in bodies[0].splitlines() if s.strip()]==lines,
+                "PHPUnit observation differs from approved assertions")
+    return len(lines)
 
 
 def verify(r, files, baseline=None):
@@ -410,6 +440,10 @@ def run_suite(r, files):
     request = {k: report[k] for k in ("nonce", "candidate", "suite", "regression")}
     request["cases"] = [{k: tc[k] for k in ("id", "input", "action")} for tc in r["cases"]]
     try:
+        counts={}
+        for tc in r["cases"]:
+            if "ac" in tc:
+                counts[tc["id"]]=binding(tc,plan["ac"][tc["ac"]],files)
         actions = {tc["action"] for tc in r["cases"]}
         if actions & {"phpunit", "vue"}:
             require(len(actions) == 1, "One reviewed adapter per suite")
@@ -427,6 +461,9 @@ def run_suite(r, files):
                 path, method = tc["input"].split("::")
                 require(method in data["executed_regressions"][path]["assertions"],
                         "PHPUnit method missing")
+                if tc["id"] in counts:
+                    require(data["executed_regressions"][path]["assertions"][method]==counts[tc["id"]],
+                            "Unexpected PHPUnit assertion count")
             report["cleanup_scope"] = "ephemeral sqlite process and removed container"
         else:
             report["cleanup_scope"] = "browser contexts" if report["ui"] else "immutable fixture files"

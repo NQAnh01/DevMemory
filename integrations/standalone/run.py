@@ -17,10 +17,25 @@ from hub.factory import Factory, check_role
 from hub.snapshot import digest, snapshot  # noqa: E402
 
 
+def outcome(result):
+    qa = result.get("qa") or {}
+    verdict = qa.get("verdict") if isinstance(qa,dict) else qa
+    verdict = result.get("verdict") or verdict
+    if verdict == "FAIL":
+        return 2
+    if result.get("scope_errors"):
+        return 5
+    if result.get("blockers") or result.get("state") in ("WAITING","UNCERTAIN") or verdict in ("BLOCKED","NOT RUN","PARTIAL"):
+        return 3
+    return 0
+
+
 def checked(result):
     print(json.dumps(result,ensure_ascii=False))
-    if result.get("blockers") or result.get("scope_errors"):
+    if result.get("blockers"):
         sys.exit(2)
+    if code:=outcome(result):
+        sys.exit(code)
 
 
 def render(engine, root, run):
@@ -263,17 +278,16 @@ def main():
     if args.command in ("dispatch","dispatch-status","dispatch-resume","dispatch-reconcile","pool-reset","routes"):
         result = orchestrator.execute(engine,root,project,args)
         print(json.dumps(result,ensure_ascii=False))
-        if isinstance(result,dict) and (result.get("state") in ("WAITING","UNCERTAIN")
-                                        or result.get("qa") in ("BLOCKED","FAIL")):
-            sys.exit(2)
+        if isinstance(result,dict) and (code:=outcome(result)):
+            sys.exit(code)
         return
     if args.command in ("connect","connections","quota","budget"):
         return print(json.dumps(connections.execute(root,project,folder,args),ensure_ascii=False))
     if args.command in ("test","memory","today"):
         result = regression.execute(engine,project,args)
         print(json.dumps(result,ensure_ascii=False))
-        if result.get("verdict") in ("FAIL","BLOCKED","NOT RUN"):
-            sys.exit(2)
+        if code:=outcome(result):
+            sys.exit(code)
         return
     if args.command=="tasks":
         return print(json.dumps(brief.active(engine,project),ensure_ascii=False))
@@ -349,6 +363,8 @@ def main():
             separators=(",", ":"),
         )
     )
+    if args.command in ("qa","submit") and (code:=outcome(result)):
+        sys.exit(code)
 
 
 if __name__ == "__main__":

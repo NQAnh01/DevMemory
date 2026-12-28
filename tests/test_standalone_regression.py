@@ -61,8 +61,8 @@ def test_unreviewed_is_never_passed(tmp_path):
             env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())),capture_output=True,text=True)
         assert result.returncode==code,result.stderr
         return json.loads(result.stdout)
-    assert cli("test","--all",code=2)["verdict"]=="NOT RUN"
-    assert cli("test",ids[0],code=2)["verdict"]=="BLOCKED"
+    assert cli("test","--all",code=3)["verdict"]=="NOT RUN"
+    assert cli("test",ids[0],code=3)["verdict"]=="BLOCKED"
     assert cli("test","history")["history"][0]["run"]==ids[0]
     assert not cli("memory")["features"]
     assert len(cli("today")["tasks"])==2

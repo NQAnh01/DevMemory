@@ -142,6 +142,11 @@ export default {components:{Label}}
         tasks=[dict(id="A",goal="cover",needs=[],regions={new:[1,0]},criteria=["AC-1"])],
         suites=[dict(id="api",kind="FUNC-ONLY",image=php,inputs=[old,new],tests=[old,new],cases=tests),
                 dict(id="ui",kind="UI-CHANGE",image=vue,inputs=["Panel.vue","Label.vue"],tests=[],cases=[ui])])
+    tests[1]["ac"]="AC-2"
+    ui["ac"]="AC-3"
+    plan["tasks"][0]["criteria"]=["AC-1","AC-2","AC-3"]
+    plan["ac"]={tc["ac"]:dict(given=tc["input"],when=action,then=tc["expected"],coverage=[tc["category"]])
+                for tc,action in zip([*tests,ui],["$this->assertSame('testing', app()->environment());","$this->assertTrue(app()->isBooted());\n$this->assertInstanceOf(Illuminate\\Support\\Testing\\Fakes\\QueueFake::class, app('queue'));\n$this->assertInstanceOf(Illuminate\\Support\\Testing\\Fakes\\MailFake::class, app('mailer'));","vue"])}
     r=dict(id="demo",version=1,title="fixture",baseline="original",frontier={},decisions={},changes={},
            context=dict(roots=[new],facts=[fact],citations=dict(legacy=[0])),cases=[],state="active",index=0)
     r["gate1"]=factory.digest([r["baseline"],r["context"],{}])
@@ -327,3 +332,91 @@ def test_legacy_split_mode_recovery(tmp_path,monkeypatch):
     assert command(b,"gate-check")["version"]==2
     command(a,"managed",peer_version=2)
     assert all(command(s,"gate-check")["execution"]=="managed" for s in (a,b))
+
+
+@pytest.mark.parametrize("name",[".editorconfig",".github/workflows/test.yml",".htaccess",".prettierrc"])
+def test_native_config_integrity(tmp_path,monkeypatch,name):
+    monkeypatch.setattr(factory,"confirm",lambda *a:None)
+    sess=project(tmp_path,"web")
+    root=sess[0].folder
+    target=root/name
+    target.parent.mkdir(parents=True,exist_ok=True)
+    target.write_text("baseline")
+    spec=tmp_path/"scope.json"
+    spec.write_text(json.dumps(dict(intent="change",preserve="other",regions={"A.php":[2,2]},
+        maintenance={"A.php":{"comments":"Update fixture label"}},cases={"TC-1":"ok"})))
+    command(sess,"native",file=spec)
+    (root/"A.php").write_text("<?php\n// changed\n// preserve\n")
+    (root/".env").write_text("synthetic")
+    assert not command(sess,"native-check")["scope_errors"]
+    target.write_text("modified")
+    report=command(sess,"native-check")
+    assert report["scope_errors"] and report["verdict"]=="BLOCKED"
+    assert name not in snapshot(root)[1]
+    with pytest.raises(ValueError,match="Hidden configuration"):
+        command(sess,"native-close")
+
+
+@pytest.mark.parametrize("category",["retry","concurrency","boundary","negative"])
+def test_phpunit_cannot_attest_categories_by_label(category):
+    r,plan,files=fixture()
+    plan["waivers"].pop(category,None)
+    plan["ac"]["AC-2"]["coverage"]=[category]
+    plan["suites"][0]["cases"][1]["category"]=category
+    with pytest.raises(ValueError,match="BLOCKED"):
+        factory.prepare(r,plan,files)
+
+
+def test_unrelated_php_assertion_and_unbound_vue():
+    r,plan,files=fixture()
+    tc=plan["suites"][0]["cases"][1]
+    ac=plan["ac"]["AC-2"]
+    files["tests/NewTest.php"]=(files["tests/OldTest.php"][0].replace(b"testKept",b"testQueue"),420)
+    with pytest.raises(ValueError,match="observation"):
+        sandbox.binding(tc,ac,files)
+    with pytest.raises(ValueError,match="Unbound"):
+        sandbox.binding(tc,dict(ac,given="Two orders of seven",when="reserve",then="Only one succeeds"),files)
+    plan["ac"]["AC-3"]["then"]="different"
+    with pytest.raises(ValueError,match="Unbound"):
+        factory.prepare(r,plan,files)
+
+
+def test_external_caller_requires_frozen_invariant(monkeypatch):
+    from integrations.standalone.hub import navigation
+    r,plan,files=fixture()
+    monkeypatch.setattr(navigation,"related",lambda files:({"Panel.vue":["tests/NewTest.php"]},[]))
+    with pytest.raises(ValueError,match="external callers"):
+        factory.prepare(r,plan,files)
+
+
+def test_high_risk_dynamic_call_blocked(monkeypatch):
+    from integrations.standalone.hub import navigation
+    r,plan,files=fixture()
+    plan["risk"]="high"
+    monkeypatch.setattr(navigation,"related",lambda files:({},["tests/NewTest.php"]))
+    with pytest.raises(ValueError,match="dynamic callers"):
+        factory.prepare(r,plan,files)
+
+
+@pytest.mark.parametrize("action,raw,category",[
+    ("add","[1,2]","negative"),("add","[1,2]","boundary"),
+    ("reserve",'[10,[["A",7]]]','retry'),("reserve",'[10,[["A",7]]]','negative'),
+    ("reserve",'[10,[["A",7]]]','boundary')])
+def test_unsupported_category_input(action,raw,category):
+    with pytest.raises(ValueError):
+        sandbox.scenario(action,raw,category,"FUNC-ONLY")
+
+
+def test_stale_approval_never_grants_apply():
+    with pytest.raises(ValueError,match="fresh plan"):
+        factory.verify_receipt(dict(protocol=6,plan={},qa=dict(verdict="PASS")))
+
+
+def test_cli_qa_exit_codes():
+    from integrations.standalone.run import outcome
+    assert outcome({"qa":{"verdict":"FAIL"}})==2
+    assert outcome({"qa":"BLOCKED"})==3
+    assert outcome({"verdict":"FAIL"})==2
+    assert outcome({"verdict":"PARTIAL"})==3
+    assert outcome({"scope_errors":["changed"]})==5
+    assert outcome({"qa":{"verdict":"PASS"}})==0

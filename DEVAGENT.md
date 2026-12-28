@@ -2,6 +2,30 @@
 
 Chọn Standalone để điều phối trên máy cá nhân hoặc MCP để dùng bộ nhớ và quyền truy cập của nhóm.
 
+## Standalone V3.5 · tiếp tục nhanh
+
+Cập nhật từ checkout đã có V3.5 bằng `python3.12 scripts/ai_hub.py install --agent standalone`.
+Giữ state. Mở lại IDE. Trong VS Code Codex gọi `$dev`, Antigravity dùng `/dev`.
+Ví dụ “Tiếp tục task đã chọn, Balanced. Sau khi tôi duyệt, code, viết TC, chạy QA cách ly và báo cáo”.
+Một agent IDE chính, không gọi thêm provider mặc định. Mở từng root riêng.
+
+~~~bash
+devagent tasks
+devagent continue
+devagent brief ID --find reserve --profile balanced
+devagent brief ID --path app/Order.php --line 42 --profile deep
+devagent check ID
+devagent watch ID
+~~~
+
+- `devagent` và `devagent menu` mở menu terminal tương tác (↑ ↓ Enter, 1–6, q/Esc). Mục tạo task chỉ khởi tạo state. IDE dùng `menu --plain`. `continue` chỉ đọc, không resume phiên paused. Nếu không truyền ID cho continue/check/watch thì phải có đúng một phiên mở.
+- `brief` dùng snapshot hiện tại của checkout, không phải patch đề xuất. Tìm chuỗi phân biệt hoa thường trong file source hỗ trợ. Cache SQLite ngoài project lưu dòng khớp theo task, path, hash và truy vấn. Dùng `--page N`. Eco/Balanced/Deep lần lượt lấy ±2/5/12 dòng và 3/6/12 kết quả mỗi trang. Mặc định Balanced theo lệnh. `--since CURSOR` chỉ khi còn giữ kết quả cũ. Khi đổi phiên chat, bỏ cursor.
+- Đọc thêm khi thiếu bằng chứng. Xem skipped_count, truncated, next_page, kiểm tra rules, contract, caller và luồng động. Lệnh tìm toàn root bỏ qua file trên 2 MiB, nhị phân hoặc có dấu hiệu bí mật. Đọc đoạn theo line sau khi xác minh an toàn. Không gửi bí mật. Không dùng kết quả tìm kiếm để thay Gate. `usage ID` và dashboard đo JSON của workflow theo cl100k, không đo quota IDE.
+- `doctor` không có --run vẫn kiểm snapshot. `check ID` tương đương `doctor --run ID`. Lệnh chẩn đoán có blockers hoặc native-check có scope_errors trả mã 2. Mã 0 không chứng minh test PASS hoặc đã duyệt. Kiểm tra verdict và approval riêng.
+- Sau hai gate và xác nhận thủ công, IDE dùng `devagent --compact submit ID --auto-qa` với action submit, giữ envelope và lease như cũ. Tự chạy QA khi nộp task cuối, không tự gọi model viết code, review, apply hoặc commit. Nếu bị ngắt, đọc lại state và đối soát trước khi chạy tiếp. Kết quả ngoài Managed không được chứng nhận.
+- Cặp đã link cần `native ID V --file /outside/web.json --peer-version W --peer-file /outside/api.json`. `native-check ID` từng root. `native-close ID V --peer-version W` có thể thêm --file và --peer-file làm evidence. Root không sửa ghi NOT RUN. Chuyển state trong một transaction, không rollback file của IDE.
+- Trở lại bằng `managed ID V` (cặp thêm --peer-version W). Chỉ sau native-close đúng candidate hoặc khi chưa sửa gì. Nếu cặp V3.4.1 lệch mode, chạy từ phía Native, phía Managed phải còn Phase 1 chưa duyệt, chưa sửa. Xác nhận baseline mới đồng nghĩa tự chịu trách nhiệm review thay đổi Native trước đó. Lưu lịch sử, mở lại quyết định mất căn cứ và các quyết định phụ thuộc. Duyệt lại từ Phase 1, không kế thừa QA hoặc cấp quyền apply cho thay đổi cũ.
+
 ## Antigravity Standalone
 
 Cần Bash, Python 3.11+ và venv hoặc uv trên Linux/macOS. Dừng các worker đang chạy rồi cài một lần từ repo DevMemory trên branch `feature/agents`.
@@ -66,7 +90,7 @@ Thiếu adapter, bằng chứng audit hoặc xác thực reviewer độc lập t
 
 ### V3.4.1 · tiếp tục phiên đang dở
 
-Managed là mặc định. Chưa có Auto Execution. Cài từ checkout đã cập nhật theo hướng dẫn
+Managed là mặc định. IDE điều phối, QA tự chạy khi chọn --auto-qa. Cài từ checkout đã cập nhật theo hướng dẫn
 Standalone bên dưới. Không xóa state hoặc sửa SQLite. Trong từng root thực, xem ID và version mới nhất.
 
 ~~~bash
@@ -150,7 +174,7 @@ Policy independent vẫn BLOCKED nếu cần xác thực độc lập. Không t�
 
 Native cho phép IDE sửa trực tiếp, không cấp approval Managed và không giữ quyền tự động
 điều phối Model Hub. Giữ nguyên các rule và cấu hình. Chỉ dùng trước khi triển khai,
-hết câu hỏi mở và baseline khớp. Mỗi root cần xác nhận riêng, không có atomic apply.
+hết câu hỏi mở và baseline khớp. Cặp đã link phải chuyển mode cùng nhau, không có atomic apply.
 Lệnh native cho xem phạm vi, lưu bản gốc của file được phép vào state cá nhân ngoài
 project, tối đa 16 MiB. Đừng đưa dữ liệu nhạy cảm vào phạm vi này.
 
@@ -171,7 +195,7 @@ native-check kiểm tra thay đổi **sau khi ghi**, chỉ đối chiếu file t
 không giám sát index, Git, metadata, vùng loại hoặc lệnh IDE. Không ngăn được IDE ghi
 sai. Phải tự review diff. Không có bằng chứng thì NOT RUN, bằng chứng do IDE cung cấp
 chỉ là UNVERIFIED hoặc FAIL. native-close lưu NATIVE_REPORT.json, không tạo receipt
-hoặc quyền apply/stage, không tự rollback. Chưa hỗ trợ nhập thay đổi Native vào Managed.
+hoặc quyền apply/stage, không tự rollback. Managed chỉ nhận baseline đã đối soát, không chứng nhận patch Native.
 
 ### V3.4 · khôi phục ngữ cảnh, dự án lớn và hai repo
 

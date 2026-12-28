@@ -1,6 +1,6 @@
 #!/bin/sh
 if [ "$#" -eq 0 ]; then
-    set -- dashboard --watch
+    set -- menu
 elif [ "$1" = update ]; then
     echo "Update DevMemory manually, then use devagent.sh install." >&2
     exit 2

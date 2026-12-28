@@ -9,6 +9,5 @@ Resolve the intended root explicitly in multi-root workspaces. If the guide or C
 missing, stop and report the installation problem. Never use MCP, commit, push, publish,
 auto-format or bypass approvals. Keep project data local unless explicitly authorized.
 
-Run D status with the selected ID or list runs using D status. For the requested ID
-also check D history ID. Show the root, ID, version, blockers and next permitted action.
+Use D tasks, D brief ID and D check ID. Retrieve D history ID only for history or conflicts. Show the root, ID, version, blockers and next permitted action.
 Do not start, resume or modify a run.

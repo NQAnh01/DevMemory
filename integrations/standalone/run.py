@@ -17,6 +17,12 @@ from hub.factory import Factory, check_role
 from hub.snapshot import digest, snapshot  # noqa: E402
 
 
+def checked(result):
+    print(json.dumps(result,ensure_ascii=False))
+    if result.get("blockers") or result.get("scope_errors"):
+        sys.exit(2)
+
+
 def render(engine, root, run):
     name = "".join(c if c.isprintable() else "?" for c in root.name)
     bar = "━" * 32
@@ -48,6 +54,8 @@ def render(engine, root, run):
         if state == "active"
         else 0
     )
+    if state=="active" and not workers:
+        status, marker = "⚪ Active · no live worker", "→"
     limit = 1 if run.get("factory") or run["mode"] == "guided" else engine.cfg.workers
     lines.extend(
         [
@@ -81,10 +89,13 @@ def dashboard(engine, project, root, args):
                 ).fetchone()
             rid = latest[0] if latest else ""
         run = engine.read(project, rid) if rid else None
-        frame = render(engine, root, run)
+        frame = render(engine, engine.folder, run)
         if run and run.get("factory"):
             frame += f"\nv{run['version']} · {run['reports']}"
-            if "analysis" in run.get("notes", {}):
+            from hub.brief import next_action
+            frame += f"\nTiếp theo · {next_action(run)}"
+            frame += f"\nWorkflow JSON · {engine.usage(project,rid)['total']} tokens (cl100k, không phải usage IDE)"
+            if "analysis" in run.get("notes", {}) and run["steps"]==["discovery"]:
                 frame += " · Analysis only, NOT VERIFIED"
             if run.get("qa"):
                 frame += " · QA " + run["qa"]["verdict"]
@@ -153,13 +164,20 @@ def execute(engine, project, args):
             if args.assessment:
                 from hub.lifecycle import read_body
                 payload["data"]["assessment"] = read_body(args.assessment,engine.folder)
-    return engine.apply(project, actor, **payload, request=payload, compact=True)
+    auto = getattr(args,"auto_qa",False)
+    require(not auto or payload["action"]=="submit", "Only submit can request auto QA")
+    result = engine.apply(project, actor, **payload, request=payload, compact=True)
+    if auto and result["index"]==2:
+        request = dict(run=run,version=result["version"],action="qa",summary="qa")
+        result = engine.apply(project,"qa-runner",**request,request=request,compact=True)
+    return result
 
 
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--compact",action="store_true")
     commands = parser.add_subparsers(dest="command", required=True)
     from hub import register
 
@@ -168,8 +186,9 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
-    from hub import lifecycle
+    from hub import lifecycle, brief
     lifecycle.register(commands)
+    brief.register(commands)
     commands.add_parser("doctor").add_argument("--run")
     recovery = commands.add_parser("recover")
     recovery.add_argument("title")
@@ -178,7 +197,7 @@ def main():
     commands.add_parser("pair").add_argument("run")
     commands.add_parser("settings")
     commands.add_parser("jobs")
-    commands.add_parser("menu")
+    commands.add_parser("menu").add_argument("--plain",action="store_true")
     commands.add_parser("impact").add_argument("path", nargs="?")
     start = commands.add_parser("start")
     start.add_argument("mode")
@@ -189,6 +208,7 @@ def main():
         part.add_argument("run")
         if name == "submit":
             part.add_argument("--file", type=Path, action="append")
+            part.add_argument("--auto-qa",action="store_true")
         if name in ("approve", "review", "qa", "repair", "release", "share", "reconcile"):
             part.add_argument("version", type=int)
         if name in ("review", "repair", "release"):
@@ -212,11 +232,23 @@ def main():
     engine = Factory(root, folder)
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
     from hub import recovery
+    if args.command=="tasks":
+        return print(json.dumps(brief.active(engine,project),ensure_ascii=False))
+    if args.command in ("brief","continue"):
+        result = brief.build(engine,project,args)
+        return print(json.dumps(result,ensure_ascii=False,separators=(",",":")))
+    if args.command=="watch":
+        args.run = brief.select(engine,project,args.run)
+        args.watch = True
+        return dashboard(engine, project, folder, args)
+    if args.command=="check":
+        args.run = brief.select(engine,project,args.run)
+        args.command = "doctor"
     if args.command in lifecycle.ACTIONS + lifecycle.CHECKS:
-        return print(json.dumps(lifecycle.execute(engine, project, args), ensure_ascii=False))
+        return checked(lifecycle.execute(engine,project,args))
     if args.command == "doctor":
         if args.run:
-            return print(json.dumps(lifecycle.diagnose(engine,project,args.run,qa=True)))
+            return checked(lifecycle.diagnose(engine,project,args.run,qa=True))
         return print(json.dumps(recovery.doctor(folder)))
     if args.command == "recover":
         return print(json.dumps(recovery.recover(engine, root, args)))
@@ -243,6 +275,9 @@ def main():
         from hub.navigation import impact, menu
 
         if args.command == "menu":
+            if not args.plain and sys.stdin.isatty() and sys.stdout.isatty():
+                from hub.navigation import interactive
+                return interactive(engine,project,folder,root)
             return print(menu(engine, project, folder, ""))
         return print(json.dumps(impact(folder, args.path), ensure_ascii=False))
     if args.command == "hub":
@@ -257,9 +292,16 @@ def main():
         return dispatch(root, engine, project, folder, args)
     if args.command == "dashboard":
         return dashboard(engine, project, folder, args)
+    result = execute(engine, project, args)
+    if args.compact and args.command in ("submit","start","qa"):
+        task = next((k for k,v in result["tasks"].items() if v.get("lease")),None)
+        result = dict(id=result["id"],version=result["version"],state=result["state"],
+                      step=result["step"],ready=result["ready"],reports=result["reports"],
+                      task=task,lease=result["tasks"][task]["lease"] if task else None,
+                      verdict=result.get("qa",{}).get("verdict"))
     print(
         json.dumps(
-            execute(engine, project, args),
+            result,
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -270,7 +312,7 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        pass
+        sys.exit(130)
     except (
         ValueError,
         OSError,

@@ -16,7 +16,7 @@ from .snapshot import FLAGS, digest, snapshot, visible
 
 MAX_INPUT = 16 << 20
 CHECKS = ("gate-check", "plan-check", "qa-check", "native-check")
-ACTIONS = ("promote", "link", "revise", "refresh", "native", "native-close")
+ACTIONS = ("promote", "link", "revise", "refresh", "native", "native-close", "managed")
 
 
 def register(commands):
@@ -25,6 +25,10 @@ def register(commands):
         part.add_argument("run")
         if name in ACTIONS:
             part.add_argument("version", type=int)
+        if name in ("native","native-close","managed"):
+            part.add_argument("--peer-version", type=int)
+            if name != "managed":
+                part.add_argument("--peer-file", type=Path)
         if name == "link":
             part.add_argument("peer", type=Path)
             part.add_argument("peer_run")
@@ -100,9 +104,18 @@ def diagnose(engine, project, run, draft=None, qa=False):
         except (ValueError,OSError) as error:
             problems.append(str(error))
             return result
+        if r["state"] == "native_closed":
+            if digest(current)==r["native_report"]["candidate"] and "Baseline drift" in problems:
+                problems.remove("Baseline drift")
+            result["report"] = str(Path(r["reports"])/"NATIVE_REPORT.json")
+            result["verdict"] = r["native_report"]["verdict"]
+            problems.append("Native closed: inspect report or reconcile with managed")
+            return result
         if r.get("execution") == "native":
             problems.append("Native mode: use native-check")
             return result
+        if r["state"] in ("paused","cancelled","blocked","completed"):
+            problems.append("Run state: "+r["state"])
         if r["mode"] not in ("guided","dev","quick","fix","refactor"):
             problems.append("Read-only mode: promote before planning")
         if r.get("frontier") or r.get("pending_topics"):
@@ -157,7 +170,7 @@ def save(engine, db, project, r, action, current):
     require(out.resolve() == out and out.is_dir(), "Unsafe report directory")
     path = Path(tempfile.mkdtemp(prefix=f'v{r["version"]}-', dir=out))
     r["reports"] = str(path)
-    if action == "refresh":
+    if action in ("refresh","managed"):
         (path / "baseline.json").write_text(json.dumps(current))
         r["manifest"] = str(path / "baseline.json")
     for name, text in factory.documents(r, {}).items():
@@ -232,7 +245,10 @@ def native_check(r, current, files, evidence):
 
 def execute(engine, project, args):
     action = args.command
-    data = read_body(args.file, engine.folder) if getattr(args,"file",None) else {}
+    path = getattr(args,"file",None)
+    data = read_body(path, engine.folder) if path and action not in ("native","native-close") else {}
+    if action=="plan-check" and path:
+        require(data,"Supply a nonempty plan with --file")
     if action in CHECKS[:-1]:
         return diagnose(engine, project, args.run, data, action != "gate-check")
     targets = [(engine.folder, args.run, getattr(args,"version",None))]
@@ -245,7 +261,22 @@ def execute(engine, project, args):
         targets.append((peer,args.peer_run,args.peer_version))
     with closing(engine.connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        if action in ("native","native-close","managed"):
+            primary = engine.get(db,project,args.run)
+            members = primary.get("recovery",{}).get("members",{})
+            if len(members)>1:
+                require(len(members)==2 and members.get(str(engine.folder))==args.run
+                        and getattr(args,"peer_version",None) is not None, "Paired mode requires --peer-version")
+                peer, rid = next((Path(k),v) for k,v in members.items() if k!=str(engine.folder))
+                require(peer.resolve()==peer and peer.is_dir() and
+                        engine.get(db,recovery.identity(peer),rid).get("recovery")==primary["recovery"],
+                        "Wrong paired root")
+                targets.append((peer,rid,args.peer_version))
+            else:
+                require(getattr(args,"peer_version",None) is None and not getattr(args,"peer_file",None),
+                        "No paired root")
         rows = []
+        originals_by_root = {}
         for folder,run,version in targets:
             key = recovery.identity(folder)
             r = engine.get(db,key,run)
@@ -254,12 +285,63 @@ def execute(engine, project, args):
             if action == "native-check":
                 return native_check(r,current,files,data)
             require(r["version"] == version, "Stale version")
-            if action not in ("refresh","native-close"):
+            if action in ("native","native-close"):
+                selected = path if folder==engine.folder else getattr(args,"peer_file",None)
+                require(action!="native" or selected, "Paired Native requires --peer-file")
+                require(not selected or all(not selected.absolute().is_relative_to(p) for p,_,_ in targets),
+                        "Input must be outside both roots")
+                data = read_body(selected,folder) if selected else {}
+            if action not in ("refresh","native-close","managed"):
                 require(digest(current)==r["baseline"], "Baseline drift")
             if action == "native":
-                originals = begin_native(r,files,data)
+                originals_by_root[folder] = begin_native(r,files,data)
+            elif action == "managed":
+                # A new baseline never inherits an approval, a QA result or a claim.
+                if r["state"] == "native_closed":
+                    require(r["native_report"]["candidate"]==digest(current)
+                            and not r["native_report"]["scope_errors"], "Changed since Native close")
+                elif r["state"]=="native":
+                    require(digest(current)==r["baseline"], "Close Native with scope checks first")
+                else:
+                    require(len(targets)==2 and digest(current)==r["baseline"], "Expected Native session")
+                    fresh(r)
+                stale = set()
+                for name,decision in r["decisions"].items():
+                    if decision.get("source"):
+                        try:
+                            factory.check_fact(factory.Fact.model_validate(decision["source"]),files)
+                        except ValueError:
+                            stale.add(name)
+                while True:
+                    dependents = {k for k,v in r["decisions"].items() if stale.intersection(v.get("depends",[]))}
+                    if dependents <= stale:
+                        break
+                    stale.update(dependents)
+                for name in stale:
+                    old = r["decisions"].pop(name)
+                    r.setdefault("pending_topics",{})[name] = old["topic"]
+                r["prior_reports"] = r["reports"]
+                for field in ("native","native_report","gate1","context","approval","approval_type","qa","review",
+                              "candidate","receipt","suite","attempt","reconciled","tasks_before_drift"):
+                    r.pop(field,None)
+                r.update(index=0,state="active",execution="managed",mode="dev",baseline=digest(current))
+                fresh(r)
             elif action == "native-close":
-                r["native_report"] = native_check(r,current,files,data)
+                if folder!=engine.folder and r["state"]!="native":
+                    # V3.4.1 could leave only one member in Native. Keep its peer untouched.
+                    require(not selected, "Evidence requires an active Native peer")
+                    if r["state"]=="native_closed":
+                        require(r["native_report"]["candidate"]==digest(current),"Peer changed after close")
+                    else:
+                        require(digest(current)==r["baseline"],"Peer drift")
+                        fresh(deepcopy(r))
+                    continue
+                if len(targets)==2 and r.get("state")=="native" and digest(current)==r["baseline"] and not data:
+                    r["native_report"] = dict(candidate=r["baseline"],scope_errors=[],changed=[],
+                        cases={k:dict(expected=v,status="NOT RUN") for k,v in r["native"]["cases"].items()},
+                        verdict="UNCHANGED · NOT RUN",managed_approval=False)
+                else:
+                    r["native_report"] = native_check(r,current,files,data)
                 require(not r["native_report"]["scope_errors"], "Resolve native scope violations")
                 r.update(state="native_closed")
             else:
@@ -293,6 +375,11 @@ def execute(engine, project, args):
                 require(len(row.get("recovery",{}).get("members",{})) <= 1, "Already paired")
                 shared["contexts"][row["id"]] = row.get("recovery",{}).get("context")
                 row["recovery"] = shared
+        if action=="native-close":
+            require(any(r["native_report"]["changed"] for _,_,r,_ in rows), "No edits to reconcile")
+        if action=="managed":
+            require(any(engine.get(db,key,r["id"]).get("execution")=="native"
+                        for _,key,r,_ in rows), "Expected Native session")
         proposal = {str(p):r for p,_,r,_ in rows}
         factory.confirm(dict(id=digest(proposal), proposed=proposal), action)
         for folder,key,r,current in rows:
@@ -300,6 +387,6 @@ def execute(engine, project, args):
             save(engine,db,key,r,action,current)
             if action == "native":
                 with (Path(r["reports"]) / "native-originals.json").open("x") as stream:
-                    json.dump(originals,stream)
+                    json.dump(originals_by_root[folder],stream)
         return {str(p):dict(id=r["id"],version=r["version"],state=r["state"],reports=r["reports"])
                 for p,_,r,_ in rows}

@@ -84,6 +84,8 @@ def test_local_workflow(tmp_path):
     call("start", "verify", "cannot self certify", error="Use qa")
     r = call("start", "dev", "new feature")
     rid = r["id"]
+    assert call("continue")["id"] == rid
+    assert call("brief",rid,"--find","add")["excerpts"][0]["line"] == 1
     assert call("status", cwd=other) == {"runs": []}
     call("status", rid, cwd=other, error="Unknown run")
     assert call("--root", str(project), "status", rid, cwd=nested)["id"] == rid
@@ -219,9 +221,13 @@ def verify(*args):
         assert r["qa"]["verdict"] == "FAIL", r["qa"]
         r = manual("repair", r["candidate"], "A")
         send("claim", "A")
-        send("submit", "A", lease=r["tasks"]["A"]["lease"], cases=cases,
-             files={"calc.py": original.replace("x-y", "x+y")})
-        r = call("qa", rid, str(r["version"]))
+        reply = call("--compact","submit",rid,"--auto-qa",body=dict(
+            version=r["version"],action="submit",summary="repair",task="A",
+            data=dict(lease=r["tasks"]["A"]["lease"],cases=cases,
+                      files={"calc.py":original.replace("x-y","x+y")})))
+        assert reply["verdict"]=="PASS" and "changes" not in reply
+        r = call("status",rid)
+        assert r["version"]==reply["version"]
         assert r["qa"]["verdict"] == "PASS" and r["state"] == "active"
         r = manual("review", r["receipt"], "A", "accept")
         assert "100%" in board() and "Completed" in board()

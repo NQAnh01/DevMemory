@@ -88,7 +88,8 @@ def test_large_cli(tmp_path):
     body=tmp_path/"body.json"
     body.write_text(json.dumps(dict(version=1,action="finish",summary="survey",data={"report":"synthetic evidence "*6000})))
     assert call("submit",rid,"--file",str(body)).returncode==0
-    assert json.loads(call("doctor","--run",rid).stdout)["mode"]=="plan"
+    diagnosis=call("doctor","--run",rid)
+    assert diagnosis.returncode==2 and json.loads(diagnosis.stdout)["mode"]=="plan"
     (folder/"bad:").touch()
     assert "bad:" in call("doctor").stderr
 
@@ -182,3 +183,131 @@ class NewTest extends PHPUnit\\Framework\\TestCase {
     assert r["qa"]["verdict"]=="PASS", [(v.get("reason"),v.get("stderr","")[-500:]) for v in r["qa"]["reports"].values()]
     assert len(r["qa"]["results"])==3 and len(set(r["qa"]["container"]))==2
     assert r["qa"]["leftovers"]==0 and len(r["qa"]["artifacts"])==2
+
+
+def test_paired_modes_and_return(tmp_path, monkeypatch):
+    a,b = project(tmp_path,"client"),project(tmp_path,"api")
+    monkeypatch.setattr(factory,"confirm",lambda *a:None)
+    command(a,"link",peer=b[0].folder,peer_run=b[2],peer_version=1)
+    spec=tmp_path/"scope.json"
+    spec.write_text(json.dumps(dict(intent="label",preserve="legacy",regions={"A.php":[2,2]},cases={"TC-1":"ok"})))
+    with pytest.raises(ValueError,match="peer-version"):
+        command(a,"native",file=spec)
+    with pytest.raises(ValueError,match="Stale"):
+        command(a,"native",file=spec,peer_version=1,peer_file=spec)
+    assert command(a,"gate-check")["version"]==2
+    command(a,"native",file=spec,peer_version=2,peer_file=spec)
+    (a[0].folder/"A.php").write_text("<?php\n// new\n// preserve\n")
+    with pytest.raises(ValueError,match="Close Native"):
+        command(a,"managed",peer_version=3)
+    (b[0].folder/"unrelated").touch()
+    with pytest.raises(ValueError,match="scope violations"):
+        command(a,"native-close",peer_version=3)
+    assert command(a,"gate-check")["state"]=="native"
+    (b[0].folder/"unrelated").unlink()
+    command(a,"native-close",peer_version=3)
+    assert command(a,"gate-check")["report"].endswith("NATIVE_REPORT.json")
+    assert "NOT RUN" in command(b,"gate-check")["verdict"]
+    command(a,"managed",peer_version=4)
+    for sess in (a,b):
+        d=command(sess,"gate-check")
+        assert d["version"]==5 and d["paired"] and not d["gate1"] and not d["approval"]
+        assert d["execution"]=="managed" and not d["changed"]
+
+
+def test_brief_cli_and_cache(tmp_path):
+    e,key,rid=project(tmp_path,"client")
+    def cli(*args,code=0):
+        proc=subprocess.run([sys.executable,"integrations/standalone/run.py","--root",str(e.folder),*args],
+            capture_output=True,text=True,env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())))
+        assert proc.returncode==code,proc.stderr
+        return proc.stdout
+    assert "resume" not in cli("menu")
+    assert "no live worker" in cli("dashboard",rid)
+    assert json.loads(cli("check",code=2))["blockers"]
+    assert json.loads(cli("tasks"))[0]["id"]==rid
+    first=json.loads(cli("continue","--find","original"))
+    assert first["excerpts"][0]["line"]==2
+    follow=["brief",rid,"--find","original","--since",first["cursor"]]
+    assert json.loads(cli(*follow))["unchanged"]
+    (e.folder/"A.php").write_text("<?php\n// changed\n")
+    latest=json.loads(cli(*follow))
+    assert latest["baseline_changed"] and latest["matches"]==0
+    assert "original" not in cli("brief","--path","A.php","--line","2")
+    other=json.loads(cli("--compact","start","guided","second"))
+    assert "changes" not in other and other["id"]!=rid
+    cli("continue",code=1)
+    cli("check",code=1)
+    cli("brief",rid,"--path","../A.php","--line","1",code=1)
+
+
+def test_native_rechecks_decisions(tmp_path,monkeypatch):
+    e,key,rid=sess=project(tmp_path,"app")
+    monkeypatch.setattr(factory,"confirm",lambda *a:None)
+    question=dict(id="X",topic="legacy",question="change?",depends=[],options=["yes","no"],
+                  recommendation="yes",source=dict(file="A.php",line=2,quote="// original",finding="legacy"))
+    e.apply(key,"local-agent","frontier",rid,1,summary="clarify",data={"questions":[question]})
+    e.apply(key,"local-agent","decision",rid,2,summary="answer",data={"X":"yes"})
+    spec=tmp_path/"scope.json"
+    spec.write_text(json.dumps(dict(intent="label",preserve="flow",regions={"A.php":[2,2]},cases={"TC-1":"ok"})))
+    command(sess,"native",file=spec)
+    (e.folder/"A.php").write_text("<?php\n// new\n// preserve\n")
+    command(sess,"native-close")
+    (e.folder/"extra").touch()
+    with pytest.raises(ValueError,match="Changed since"):
+        command(sess,"managed")
+    (e.folder/"extra").unlink()
+    command(sess,"managed")
+    assert e.read(key,rid)["pending_topics"]=={"X":"legacy"}
+    assert "Open decisions" in command(sess,"gate-check")["blockers"]
+
+
+def test_interactive_keys(tmp_path):
+    import pty
+    import select
+    master,slave=pty.openpty()
+    env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd()))
+    root=tmp_path/"empty"
+    root.mkdir()
+    proc=subprocess.Popen([sys.executable,"integrations/standalone/run.py","--root",str(root),"menu"],
+                          stdin=slave,stdout=slave,stderr=slave,env=env)
+    def read_to(label):
+        data=b""
+        while label.encode() not in data:
+            assert select.select([master],[],[],10)[0],data
+            data+=os.read(master,4096)
+        return data
+    try:
+        read_to("Esc/q")
+        os.write(master,b"\x1b[B")
+        assert b"> 2" in read_to("Esc/q")
+        os.write(master,b"4")
+        assert "Chưa có".encode() in read_to("Esc/q")
+        os.write(master,b"\x1b")
+        assert proc.wait(timeout=5)==0
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+        os.close(master)
+        os.close(slave)
+
+
+def test_legacy_split_mode_recovery(tmp_path,monkeypatch):
+    a,b=project(tmp_path,"client"),project(tmp_path,"api")
+    monkeypatch.setattr(factory,"confirm",lambda *a:None)
+    command(a,"link",peer=b[0].folder,peer_run=b[2],peer_version=1)
+    # Model an existing V3.4.1 row where only the client transitioned.
+    e,key,rid=a
+    with e.connect() as db:
+        row=e.get(db,key,rid)
+        current,files=snapshot(e.folder)
+        originals=lifecycle.begin_native(row,files,dict(intent="change",preserve="flow",
+            regions={"A.php":[2,2]},cases={"TC-1":"expected"}))
+        lifecycle.save(e,db,key,row,"native",current)
+        (Path(row["reports"])/"native-originals.json").write_text(json.dumps(originals))
+    (e.folder/"A.php").write_text("<?php\n// new\n// preserve\n")
+    command(a,"native-close",peer_version=2)
+    assert command(b,"gate-check")["version"]==2
+    command(a,"managed",peer_version=2)
+    assert all(command(s,"gate-check")["execution"]=="managed" for s in (a,b))

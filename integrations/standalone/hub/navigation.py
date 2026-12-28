@@ -1,5 +1,6 @@
 """Local menu and bounded static dependency analysis."""
 
+import os
 import ast
 import posixpath
 import re
@@ -29,14 +30,73 @@ def menu(engine, project, folder, branch):
         lines.append(f"{i:02}  /{key:<15} {label}")
     lines.append("\nGợi ý")
     for r in pending[:3]:
-        action = "dev resume" if r["state"] in ("paused", "active") else "dev-status"
+        action = "dev resume" if r["state"]=="paused" else "dev-status"
         lines.append(f"→ /{action} {r['id']}  ({r['state']})")
     if pending:
         lines.append("→ /dev-review  · Kiểm tra đề xuất")
     if not pending:
         lines.append("→ /dev analyze  · Khảo sát dự án")
-    lines.append("Chọn số hoặc nhập lệnh kèm yêu cầu.")
+    lines.append("IDE: /dev hoặc $dev · Terminal: devagent tasks / continue / check")
     return "\n".join(lines)
+
+
+def interactive(engine,project,folder,root):
+    import sys
+    import select
+    import termios
+    import tty
+    from . import brief, terminal
+    entries = ["Tạo task", "Phân tích", "Review", "Xem phiên", "Cài đặt", "Chẩn đoán"]
+    index = 0
+    while True:
+        print("DevAgent Standalone ·", "".join(c if c.isprintable() else "?" for c in folder.name))
+        for i,label in enumerate(entries):
+            print(">" if i==index else " ", i+1,label)
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setcbreak(fd,termios.TCSANOW)
+            print("↑ ↓ Enter · 1-6 · Esc/q thoát",flush=True)
+            key = os.read(fd,1)
+            while key in (b"\x1b",b"\x1b[") and select.select([fd],[],[],0.15)[0]:
+                key += os.read(fd,1)
+        finally:
+            termios.tcsetattr(fd,termios.TCSANOW,old)
+        if key in (b"", b"q", b"0", b"\x1b"):
+            return
+        if key in (b"\x1b[A", b"\x1b[B"):
+            index = (index+(1 if key.endswith(b"B") else -1))%len(entries)
+            continue
+        if key in (b"1",b"2",b"3",b"4",b"5",b"6"):
+            index = int(key)-1
+        elif key not in (b"\n",b"\r"):
+            continue
+        if index==4:
+            return terminal.settings(root,project,folder)
+        rows = brief.active(engine,project)
+        for row in rows:
+            print(row["id"], "".join(c if c.isprintable() else "?" for c in row["title"]),row["state"],"v",row["version"])
+        if index<3:
+            title = input("Tên task mới (Enter để quay lại): ").strip()
+            if not title:
+                continue
+            if any(r["title"]==title for r in rows):
+                print("Task đã mở. Dùng devagent continue ID")
+                continue
+            result = engine.apply(project,"local-agent","start",summary=title,
+                                  data={"mode":("guided","plan","review")[index]})
+            print("Tiếp tục trong IDE với ID", result["id"])
+            return
+        if index==5:
+            from . import lifecycle, recovery
+            if not rows:
+                print(recovery.doctor(folder))
+            else:
+                rid = rows[0]["id"] if len(rows)==1 else input("ID: ").strip()
+                if rid:
+                    print(lifecycle.diagnose(engine,project,rid,qa=True))
+        elif not rows:
+            print("Chưa có phiên mở")
 
 
 EXT = (".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".vue", ".php")

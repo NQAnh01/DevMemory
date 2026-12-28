@@ -186,7 +186,9 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
-    from hub import lifecycle, brief
+    from hub import lifecycle, brief, regression, connections
+    regression.register(commands)
+    connections.register(commands)
     lifecycle.register(commands)
     brief.register(commands)
     commands.add_parser("doctor").add_argument("--run")
@@ -232,6 +234,14 @@ def main():
     engine = Factory(root, folder)
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
     from hub import recovery
+    if args.command in ("connect","connections","quota","budget"):
+        return print(json.dumps(connections.execute(root,project,folder,args),ensure_ascii=False))
+    if args.command in ("test","memory","today"):
+        result = regression.execute(engine,project,args)
+        print(json.dumps(result,ensure_ascii=False))
+        if result.get("verdict") in ("FAIL","BLOCKED","NOT RUN"):
+            sys.exit(2)
+        return
     if args.command=="tasks":
         return print(json.dumps(brief.active(engine,project),ensure_ascii=False))
     if args.command in ("brief","continue"):

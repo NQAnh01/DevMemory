@@ -158,7 +158,7 @@ def test_missing_method_and_capabilities(monkeypatch):
 
 
 @pytest.mark.skipif(not (os.getenv("DEVAGENT_PHP_IMAGE") and os.getenv("DEVAGENT_VUE_IMAGE")), reason="Docker images")
-def test_multiple_suites(monkeypatch):
+def test_multiple_suites(monkeypatch,tmp_path):
     r,plan,files=fixture()
     factory.prepare(r,plan,files)
     monkeypatch.setattr(factory,"confirm",lambda *a:None)
@@ -183,6 +183,21 @@ class NewTest extends PHPUnit\\Framework\\TestCase {
     assert r["qa"]["verdict"]=="PASS", [(v.get("reason"),v.get("stderr","")[-500:]) for v in r["qa"]["reports"].values()]
     assert len(r["qa"]["results"])==3 and len(set(r["qa"]["container"]))==2
     assert r["qa"]["leftovers"]==0 and len(r["qa"]["artifacts"])==2
+    from integrations.standalone.hub import regression
+    for path,(content,mode) in files.items():
+        target=tmp_path/path
+        target.parent.mkdir(exist_ok=True,parents=True)
+        target.write_bytes(content)
+        target.chmod(mode)
+    current,source=snapshot(tmp_path)
+    expected=dict(current)
+    expected["tests/NewTest.php"]=[factory.digest(test.encode()),420]
+    # Exercise actual replay adapters independently of the review (covered by installed CLI).
+    monkeypatch.setattr(regression,"verified",lambda _:expected)
+    fresh=regression.replay(r,current,source,True,None,uuid.uuid4().hex)
+    assert fresh["verdict"]=="PASS" and len(fresh["artifacts"])==2
+    assert not set(fresh["container"]).intersection(r["qa"]["container"])
+    assert fresh["nonce"]!=r["attempt"] and len(fresh["results"])==3
 
 
 def test_paired_modes_and_return(tmp_path, monkeypatch):

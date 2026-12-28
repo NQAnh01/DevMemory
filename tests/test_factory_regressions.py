@@ -166,8 +166,9 @@ def test_local_postcondition_drift(tmp_path, monkeypatch, op):
     monkeypatch.setattr(local, "client", lambda _:command)
     monkeypatch.setattr(local, "confirm", lambda *_:None)
     monkeypatch.setattr(local, "verify_receipt", lambda *_:None)
+    (tmp_path/"data").mkdir(exist_ok=True)
     with pytest.raises(ValueError, match="BLOCKED"):
-        local.execute(SimpleNamespace(folder=root,read=lambda *_:r),"p",
+        local.execute(SimpleNamespace(folder=root,read=lambda *_:r,connect=f.Engine(tmp_path).connect),"p",
                       SimpleNamespace(operation=op, run="X", version=3))
     assert (root/"other").read_text() == "parallel edit"
 
@@ -400,7 +401,8 @@ def test_exclusive_and_interrupted_local_write(tmp_path,monkeypatch):
     monkeypatch.setattr(local,"client",lambda _:run)
     monkeypatch.setattr(local,"verify_receipt",lambda _:None)
     monkeypatch.setattr(local,"confirm",lambda *_:None)
-    engine=SimpleNamespace(folder=root,read=lambda *_:state)
+    (tmp_path/"data").mkdir(exist_ok=True)
+    engine=SimpleNamespace(folder=root,read=lambda *_:state,connect=f.Engine(tmp_path).connect)
     args=SimpleNamespace(operation="apply",run="r",version=1)
     with pytest.raises(InterruptedError):
         local.execute(engine,"p",args)

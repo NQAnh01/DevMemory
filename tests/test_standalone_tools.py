@@ -261,7 +261,8 @@ def test_explicit_stage_preserves_index(tmp_path, monkeypatch):
     (root / "new.py").write_text("pass\n")
     (root / "new.py").chmod(0o644)
     args = Namespace(operation="stage", run="r", version=10)
-    engine = Namespace(read=lambda *a: r, folder=root)
+    (tmp_path/"data").mkdir(exist_ok=True)
+    engine = Namespace(read=lambda *a: r, folder=root, connect=Engine(tmp_path).connect)
     monkeypatch.setattr(local, "confirm", lambda state, op: None)
     with pytest.raises(ValueError, match="QA receipt"):
         local.execute(engine, "p", args)

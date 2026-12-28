@@ -1,5 +1,5 @@
 """User-only transitions and local diagnostics for existing Standalone runs."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 from copy import deepcopy
 import json
 import os
@@ -259,7 +259,7 @@ def execute(engine, project, args):
                 and not p.is_relative_to(peer) for p in (engine.folder,engine.exports.parent)),
                 "Separate regular peer required")
         targets.append((peer,args.peer_run,args.peer_version))
-    with closing(engine.connect()) as db, db:
+    with ExitStack() as locks, closing(engine.connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if action in ("native","native-close","managed"):
             primary = engine.get(db,project,args.run)
@@ -275,6 +275,10 @@ def execute(engine, project, args):
             else:
                 require(getattr(args,"peer_version",None) is None and not getattr(args,"peer_file",None),
                         "No paired root")
+        if action in ("native","native-close","managed"):
+            from .local import exclusive
+            for folder,_,_ in sorted(targets):
+                locks.enter_context(exclusive(folder))
         rows = []
         originals_by_root = {}
         for folder,run,version in targets:
@@ -295,6 +299,7 @@ def execute(engine, project, args):
                 require(digest(current)==r["baseline"], "Baseline drift")
             if action == "native":
                 originals_by_root[folder] = begin_native(r,files,data)
+                factory.check_overlaps(db,key,run,data["regions"])
             elif action == "managed":
                 # A new baseline never inherits an approval, a QA result or a claim.
                 if r["state"] == "native_closed":

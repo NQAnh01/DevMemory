@@ -10,6 +10,11 @@ Use the user's language. D is ~/.devagent/bin/devagent. Run from the explicitly 
 or use D --root ABSOLUTE_PATH consistently. Use D hub config to check fixed roles. Never override
 models. For permitted optional offload see model-hub.md. Default to one IDE model, zero API calls. Managed is the default workflow.
 
+For a closed task use D test ID [--original|--current] or D test --affected for registered
+suites. Check D test history. Partial --failed never clears a full failure. No model needed.
+D memory --path FILE gives historical hints only. Revalidate before using, never copy grants.
+D connections and D budget are local. Only the user signs in. Do not invoke login or a provider.
+
 ## V3.5 · one lead agent
 
 Keep the selected root and run ID across turns. Do not spawn other agents by default.

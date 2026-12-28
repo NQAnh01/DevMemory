@@ -258,6 +258,27 @@ def verify(*args):
         (project / "calc.py").chmod(0o644)
         manual("apply", r["candidate"])
         assert (project / "calc.py").read_text() == original.replace("x-y", "x+y")
+        before = call("status",rid)
+        assert call("test",rid,"--original")["verdict"]=="PASS"
+        assert call("test","--all")["verdict"]=="PASS"
+        assert call("memory","--path","calc.py")["features"][0]["changed"]==[]
+        (project/"calc.py").write_text(original)
+        def failed(*params):
+            result = subprocess.run([local/"bin/devagent","test",*params],cwd=project,env=env,
+                                    capture_output=True,text=True)
+            assert result.returncode==2, result.stderr
+            return json.loads(result.stdout)
+        regression = failed("--affected")
+        assert regression["verdict"]=="FAIL"
+        assert failed(rid,"--failed")["attempts"][0]["cases"]=={"TC-1":"FAIL"}
+        assert call("status",rid)==before
+        assert len(call("today")["retests"])==4
+        history = call("test","history")["history"]
+        assert len({item["attempt"] for item in history})==4
+        Path(history[0]["report"]).write_text("tampered")
+        assert call("test","history")["history"][0]["verdict"]=="BLOCKED"
+        assert call("memory")["features"][0]["changed"]==["calc.py"]
+        assert (project/"calc.py").read_text()==original
     assert git("show", ":.local-note") == b"staged"
     assert unrelated.read_text() == "dirty"
     workflow.write_text("mine")

@@ -121,6 +121,11 @@ def write_local(engine, project, args):
             and r["candidate"] == digest([r["package"], r["changes"]]),
             "Verified candidate required")
     verify_receipt(r)
+    if op in ("apply","stage"):
+        from contextlib import closing
+        from .factory import check_overlaps
+        with closing(engine.connect()) as db:
+            check_overlaps(db,project,r["id"],r["changes"])
     if op in ("apply", "stage") and r.get("recovery"):
         from contextlib import closing
         from .recovery import peer_check

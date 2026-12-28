@@ -83,7 +83,7 @@ def search(db, project, run, files, args):
     candidates = [args.path] if args.path else sorted(p for p in files if p.endswith(EXT))
     indexed = {p:(sha,hits) for p,sha,hits in db.execute(
         "SELECT path,hash,hits FROM brief_index WHERE project=? AND run=? AND query=?",
-        (project,run,query))}
+        (project,"shared-v36",query))}
     offset = (args.page-1)*limit
     total, skipped, excerpts = 0, [], []
     for path in candidates:
@@ -106,7 +106,7 @@ def search(db, project, run, files, args):
                     continue
                 hits = [i for i,line in enumerate(lines,1) if args.find in line]
                 db.execute("INSERT OR REPLACE INTO brief_index VALUES(?,?,?,?,?,?)",
-                           (project,run,path,sha,query,json.dumps(hits)))
+                           (project,"shared-v36",path,sha,query,json.dumps(hits)))
         for line in hits:
             total += 1
             if not offset < total <= offset+limit:

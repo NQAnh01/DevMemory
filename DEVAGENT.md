@@ -2,6 +2,57 @@
 
 Chọn Standalone để điều phối trên máy cá nhân hoặc MCP để dùng bộ nhớ và quyền truy cập của nhóm.
 
+## V3.6 · chạy test sau khi đóng task
+
+Nâng cấp bằng `python3.12 scripts/ai_hub.py install --agent standalone` từ checkout đã có bản mới.
+Không cần server. Giữ thư mục state, image Docker local và bằng chứng QA gốc. Mở lại IDE sau khi cài.
+Các lệnh sau chạy từ đúng project hoặc thêm `--root /absolute/project` trước tên lệnh.
+
+~~~bash
+devagent memory --feature inventory
+devagent memory --path app/Order.php
+devagent test RUN_ID
+devagent test RUN_ID --original
+devagent test RUN_ID --failed
+devagent test --affected
+devagent test --affected --path app/Order.php
+devagent test --all
+devagent test history
+devagent today
+~~~
+
+- Dùng ID đầy đủ từ memory hoặc status. Có thể dùng số ticket như 1863 nếu khớp một tiêu đề duy nhất. Các suite được lấy từ run Managed đã hoàn thành, review APPROVED và còn receipt hợp lệ. Native và phiên phân tích không tạo suite được chứng nhận. Mỗi lệnh chỉ xét root đã chọn. Với hai repo, chạy ở từng root. Kết quả không bao gồm integration liên repo.
+- Mặc định --current chạy input từ ổ đĩa, bao gồm local edits. Test source phải khớp hash đã duyệt. Nếu chưa áp patch, current có thể FAIL ngay cả khi --original PASS. Bản gốc dựng từ proposal và các input bất biến đã kiểm hash. Thiếu input chưa được lưu, test đã thay đổi, receipt sai hoặc image không có sẵn thì BLOCKED. Không tải image hoặc dùng DB làm việc. Không tự chuyển mode, cấp approval, sửa code hoặc sửa test.
+- --failed chỉ chọn ID lỗi của lần full FAIL gần nhất trong cùng mode (lần full mới nhất phải FAIL). Runner có thể chạy thêm regression bắt buộc. PASS một phần không thay cho full. --all chỉ chạy suite đã đăng ký. --affected so với manifest candidate đã duyệt của từng suite, cộng đường dẫn chỉ định, tra cạnh tĩnh. Khi không chắc chắn có thể chạy dư. Không đảm bảo bao phủ dependency động, nên chạy --all khi cần xác minh đầy đủ.
+- Mỗi attempt có nonce mới và RETEST.json, RETEST.md, ảnh nếu có, trong reports của run ở thư mục retests riêng. Lịch sử báo INCOMPLETE nếu tiến trình bị ngắt. Kiểm tra container tồn trước khi thử lại. Mã thoát 2 cho FAIL, BLOCKED hoặc NOT RUN. Không dùng kết quả retest thay cho review, kiểm toán hoặc bằng chứng integration.
+- memory chỉ gợi ý theo project, title và đường dẫn. Không thừa kế approval, scope hoặc quyết định. Kiểm tra lại các phần thay đổi. brief tái sử dụng vị trí dòng giữa task cùng project khi hash và truy vấn khớp. today dùng ngày local, chỉ tính token JSON và chi phí từ ledger của DevAgent. Không suy ra số dư tài khoản từ dữ liệu đó.
+- Các run trong cùng root không được claim, submit hoặc mở Native trên file đã có phiên giữ chỗ. Cả apply và stage đều kiểm tra. Vùng khác nhau cùng file vẫn chặn. Không bảo vệ khỏi IDE hoặc tiến trình khác ghi trực tiếp.
+
+### Kết nối CLI và ngân sách
+
+~~~bash
+devagent budget
+devagent connections
+devagent quota
+devagent connect codex
+devagent connect antigravity
+devagent connect opencode
+~~~
+
+Ba lệnh đầu chỉ đọc local. Các lệnh connect yêu cầu terminal và xác nhận đường dẫn executable.
+Thêm --login nếu muốn đăng nhập bằng CLI chính thức. Không nhập key vào chat.
+Codex dùng `codex login` và `codex login status`, Antigravity dùng `agy login` và `agy login --status`,
+OpenCode dùng `opencode auth login` và `opencode auth list`. Thành công khi liệt kê không chứng minh
+tài khoản hay model hoạt động. Các lệnh login/status có thể liên hệ nhà cung cấp. DevAgent chạy
+từ thư mục tạm và không truyền nội dung dự án. Xem trạng thái xác thực bằng connect khi cần.
+Đăng nhập không cấp quyền dispatch và không tạo quota mới. Khi quota chưa xác minh, hiển thị UNKNOWN.
+Các adapter không gửi prompt hoặc tự chuyển nhà cung cấp. Tài khoản Codex/Antigravity vẫn dùng qua IDE của Anh.
+
+Với daily=0, gateway chặn cả discovery, probe và inference qua API bên ngoài, kể cả model gắn nhãn free.
+Chỉ chấp nhận endpoint local 127.0.0.1 hoặc ::1 đã gắn nhãn free. Không trỏ vào proxy tính phí.
+Cấu hình budget có sẵn không bị đổi. Hãy kiểm tra budget trước vì IDE, proxy local hoặc CLI độc lập
+có thể dùng credit riêng ngoài kiểm soát của DevAgent.
+
 ## Standalone V3.5 · tiếp tục nhanh
 
 Cập nhật từ checkout đã có V3.5 bằng `python3.12 scripts/ai_hub.py install --agent standalone`.

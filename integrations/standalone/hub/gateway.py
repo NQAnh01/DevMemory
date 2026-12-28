@@ -4,6 +4,7 @@ import json
 import os
 import time
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from app.safety import clean
@@ -43,8 +44,16 @@ def request(mid, m, path, payload=None):
     return body.get("data", body)
 
 
+def check_budget(policy, model):
+    if not policy.get("daily"):
+        require(model["free"] and urlsplit(model["base"]).hostname in ("127.0.0.1","::1"),
+                "Zero budget: external pricing unverified, remote API disabled")
+
+
 def discover(hub, mid):
-    m = hub.state()["models"][mid]
+    state = hub.state()
+    m = state["models"][mid]
+    check_budget(state["policy"],m)
     try:
         rows = request(mid, m, "/models")
         if isinstance(rows, dict):
@@ -75,6 +84,7 @@ def reserve(hub, mid, m, role, run, task, payload):
             "SELECT body FROM policies WHERE project=?", (hub.project,)
         ).fetchone()
         p = json.loads(policy[0]) if policy else {}
+        check_budget(p,m)
         if role != "probe":
             require(
                 p.get("enabled")

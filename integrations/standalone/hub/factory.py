@@ -1,5 +1,5 @@
 """Standalone transaction boundary. Server runs remain readable but cannot issue v3 grants."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import base64
 import difflib
 import fnmatch
@@ -763,6 +763,16 @@ def documents(r, files):
     return docs
 
 
+def check_overlaps(db, project, run, paths):
+    for body, in db.execute("SELECT body FROM runs WHERE project=? AND id<>? AND json_extract(body,'$.state') NOT IN ('completed','native_closed','cancelled')",(project,run)):
+        other = json.loads(body)
+        reserved = set(other.get("native",{}).get("regions",{}))
+        for task in other.get("tasks",{}).values():
+            if task["state"] in ("working","testing","submitted","blocked"):
+                reserved.update(task.get("paths",[]))
+        require(not reserved.intersection(paths),"Conflicting local work in run "+other["id"])
+
+
 class Factory(Engine):
     def __init__(self, root, folder):
         super().__init__(root)
@@ -780,9 +790,11 @@ class Factory(Engine):
         data = {} if data is None else data
         require(isinstance(data, dict), "Invalid fields")
         clean(json.dumps(data, ensure_ascii=False, allow_nan=False))
-        manifest, files = snapshot(self.folder)
-        baseline = digest(manifest)
-        with closing(self.connect()) as db, db:
+        from .local import exclusive
+        lock = exclusive(self.folder) if action in ("claim","submit") else nullcontext()
+        with lock, closing(self.connect()) as db, db:
+            manifest, files = snapshot(self.folder)
+            baseline = digest(manifest)
             db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
             if action == "start":
@@ -828,6 +840,8 @@ class Factory(Engine):
                     r["baseline"] = baseline
                 elif action not in ("cancel", "reconcile"):
                     require(baseline == r["baseline"], "Baseline drift. Reopen Phase 1")
+                if action in ("claim","submit") and task in r["tasks"]:
+                    check_overlaps(db,project,run,r["tasks"][task]["paths"])
                 if action in ("approve", "claim", "submit", "qa", "review"):
                     from .recovery import peer_check
                     peer_check(self, db, r, approving=action == "approve")

@@ -66,7 +66,7 @@ def execute(root,project,folder,args):
         policy = hub.state()["policy"]
         return dict(daily_usd=policy["daily"],enabled=policy["enabled"],
                     remote_at_zero="BLOCKED",subscription_balance="UNKNOWN",
-                    cli_model_calls=False,paid_fallback=False if not policy["daily"] else "CHECK ROUTES")
+                    isolated_dispatch="REQUIRES_POLICY",cli_model_calls=False,paid_fallback=False if not policy["daily"] else "CHECK ROUTES")
     results = {}
     for name,(exe,_,_,pool,usage) in CLIENTS.items():
         if args.command=="connect" and args.client!=name:

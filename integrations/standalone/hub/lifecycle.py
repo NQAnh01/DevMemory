@@ -11,7 +11,7 @@ import time
 
 from app.safety import clean
 from app.workflow.engine import require
-from . import factory, recovery, scope, suites
+from . import factory, recovery, scope, suites, maintenance
 from .snapshot import FLAGS, digest, snapshot, visible
 
 MAX_INPUT = 16 << 20
@@ -188,7 +188,7 @@ def begin_native(r, files, data):
     fresh(r)
     require(not r["frontier"] and not r.get("pending_topics"), "Resolve decisions first")
     require(not r.get("context",{}).get("unknowns"), "Resolve open questions before Native")
-    require(set(data) <= {"regions","intent","cases","preserve","replacements"} and
+    require(set(data) <= {"regions","intent","cases","preserve","replacements","maintenance"} and
             all(isinstance(data.get(k),str) and data[k].strip() for k in ("intent","preserve"))
             and isinstance(data.get("regions"),dict) and isinstance(data.get("cases"),dict)
             and data["cases"] and all(k.startswith("TC-") and isinstance(v,str) and v.strip()
@@ -196,6 +196,7 @@ def begin_native(r, files, data):
     regions = data["regions"]
     require(all(isinstance(value,list) and value and all(isinstance(pair,list)
                 for pair in scope.ranges(value)) for value in regions.values()), "Malformed native regions")
+    maintenance.validate(files,regions,data.get("maintenance",{}))
     scope.validate(files, regions, data.get("replacements",{}))
     require(not regions.keys() & factory.inventory_files(files), "Existing tests are read-only")
     require(sum(files.sizes.get(p,0) for p in regions) <= MAX_INPUT, "Native scope too large")
@@ -218,12 +219,14 @@ def native_check(r, current, files, evidence):
         require(digest(body.encode()) == old[path][0], "Corrupt original")
         originals[path] = (body.encode(),old[path][1])
     problems = []
+    impact = {}
     try:
         require(changes and set(changes) <= data["regions"].keys(), "Empty or outside approved scope")
         require(all(p in files and current[p][1] == old.get(p,[None,0o644])[1] for p in changes),
                 "Deletion or mode change")
-        scope.check(originals,data["regions"],{p:clean(files[p][0].decode()) for p in changes},
-                    data.get("replacements"))
+        edited={p:clean(files[p][0].decode()) for p in changes}
+        scope.check(originals,data["regions"],edited,data.get("replacements"))
+        impact=maintenance.inspect(originals,edited,data.get("maintenance",{}))
     except (ValueError, OSError) as error:
         problems.append(str(error))
     cases = {k:dict(expected=v,status="NOT RUN") for k,v in data["cases"].items()}
@@ -238,7 +241,7 @@ def native_check(r, current, files, evidence):
                     and type(row.get("exit")) is int, "Incomplete external evidence")
             cases[key].update(actual=row["actual"], evidence_hash=digest(row),
                 status="UNVERIFIED" if row["exit"] == 0 and row["actual"] == cases[key]["expected"] else "FAIL")
-    return dict(mode="native",changed=changes,candidate=digest(current),scope_errors=problems,
+    return dict(mode="native",impact=impact,changed=changes,candidate=digest(current),scope_errors=problems,
                 cases=cases,verdict="BLOCKED" if problems else "MANUAL REVIEW REQUIRED",
                 managed_approval=False, evidence=evidence)
 

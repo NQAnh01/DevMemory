@@ -56,7 +56,9 @@ def render(engine, root, run):
     )
     if state=="active" and not workers:
         status, marker = "⚪ Active · no live worker", "→"
-    limit = 1 if run.get("factory") or run["mode"] == "guided" else engine.cfg.workers
+    limit = 1 if run["mode"] == "guided" else engine.cfg.workers
+    if run.get("factory"):
+        limit = 2 if run["mode"] in ("dev","quick","fix","refactor") and len(run["tasks"]) > 1 else 1
     lines.extend(
         [
             f"🆔 Run        {run['id']}",
@@ -102,6 +104,11 @@ def dashboard(engine, project, root, args):
             for key, t in run["tasks"].items():
                 frame += f"\n{key} · {t['state']}"
         if rid:
+            from hub.orchestrator import status, scheduler
+            for event in scheduler.history(hub,rid)[:3]:
+                frame += f"\n  {event['at']} · {event['event']} · {event['reason']} · {event['holder']}"
+            for entry in status(hub,rid)[:5]:
+                frame += f"\n  CLI {entry['task']} · {entry['state']} · {entry['profile']} · {entry['result']} · {entry['job']} {entry.get('owner','')}"
             for row in hub.summary(rid):
                 tokens = (row["input"] or 0) + (row["output"] or 0)
                 suffix = " + ?" if row["missing_usage"] else ""
@@ -118,7 +125,12 @@ def dashboard(engine, project, root, args):
 def execute(engine, project, args):
     command, run = args.command, getattr(args, "run", "")
     if command in ("status", "history"):
-        return engine.read(project, run, command == "history", request={"command": command, "run": run})
+        result = engine.read(project, run, command == "history", request={"command": command, "run": run})
+        if command=="history":
+            from hub.scheduler import history
+            from hub.core import Hub
+            result["dispatch_events"]=history(Hub(engine.path.parent.parent,project),run)
+        return result
     if command == "usage":
         from hub.core import Hub
         from hub.exchange import usage
@@ -166,7 +178,20 @@ def execute(engine, project, args):
                 payload["data"]["assessment"] = read_body(args.assessment,engine.folder)
     auto = getattr(args,"auto_qa",False)
     require(not auto or payload["action"]=="submit", "Only submit can request auto QA")
-    result = engine.apply(project, actor, **payload, request=payload, compact=True)
+    try:
+        result = engine.apply(project, actor, **payload, request=payload, compact=True)
+    except ValueError as exc:
+        if payload["action"]=="claim":
+            from hub import scheduler
+            from hub.core import Hub
+            reason=str(exc)
+            if reason not in ("Dependency or active lease","Task unavailable","Stale version",
+                              "BLOCKED: concurrent or unsupported local write lock"):
+                reason="Conflicting local work" if reason.startswith("Conflicting local work in run ") else "Claim rejected"
+            with Hub(engine.path.parent.parent,project).db() as db:
+                scheduler.init(db)
+                scheduler.event(db,project,run,payload.get("task",""),"","BLOCKED",reason)
+        raise
     if auto and result["index"]==2:
         request = dict(run=run,version=result["version"],action="qa",summary="qa")
         result = engine.apply(project,"qa-runner",**request,request=request,compact=True)
@@ -186,7 +211,8 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
-    from hub import lifecycle, brief, regression, connections
+    from hub import lifecycle, brief, regression, connections, orchestrator
+    orchestrator.register(commands)
     regression.register(commands)
     connections.register(commands)
     lifecycle.register(commands)
@@ -234,6 +260,13 @@ def main():
     engine = Factory(root, folder)
     project = hashlib.sha256(os.fsencode(folder)).hexdigest()
     from hub import recovery
+    if args.command in ("dispatch","dispatch-status","dispatch-resume","dispatch-reconcile","pool-reset","routes"):
+        result = orchestrator.execute(engine,root,project,args)
+        print(json.dumps(result,ensure_ascii=False))
+        if isinstance(result,dict) and (result.get("state") in ("WAITING","UNCERTAIN")
+                                        or result.get("qa") in ("BLOCKED","FAIL")):
+            sys.exit(2)
+        return
     if args.command in ("connect","connections","quota","budget"):
         return print(json.dumps(connections.execute(root,project,folder,args),ensure_ascii=False))
     if args.command in ("test","memory","today"):

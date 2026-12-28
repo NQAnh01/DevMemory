@@ -17,7 +17,7 @@ from app.safety import clean
 from app.workflow.engine import Engine, require, step, view
 from .core import Schema
 from .snapshot import candidate, digest, permitted, snapshot
-from . import sandbox, scope, suites
+from . import sandbox, scope, suites, maintenance
 
 Text = Annotated[str, Field(min_length=1, max_length=32768)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
@@ -76,6 +76,7 @@ class Suite(Schema):
 
 
 class Plan(Schema):
+    maintenance: dict[Text, dict[Text, Text]] = Field(default_factory=dict)
     suites: list[Suite] = Field(default_factory=list)
     new_tests: list[Text] = Field(default_factory=list)
     intent: Text
@@ -344,6 +345,7 @@ def prepare(r, data, files):
         ids.update(task.criteria)
         tasks[task.id] = dict(**task.model_dump(), paths=list(task.regions),
                               state="todo", repairs=0)
+    maintenance.validate(files,paths,plan.maintenance)
     require(paths <= set(r["context"]["roots"]), "Scope outside discovery")
     from .navigation import affected
     impacted, _ = affected(files, paths)
@@ -379,16 +381,7 @@ def prepare(r, data, files):
     r["package"] = package(r)
 
 
-def submit_candidate(r, task, data, files):
-    t = r["tasks"].get(task)
-    require(t and t["state"] == "working" and t["until"] > time.time()
-            and data.get("lease") == t["lease"], "Live task lease required")
-    changes = data["files"]
-    require(set(changes) == set(t["paths"]), "Expected exact approved files")
-    proposed = scope.submit(files, r["tasks"], t, r["changes"], changes)
-    for proof in r["plan"]["invariants"].values():
-        require(proof["quote"] in [line.strip() for line in proposed[proof["file"]][0].decode().splitlines()],
-                "Legacy invariant removed")
+def validate_cases(r, t, data):
     cases = [Case.model_validate(row).model_dump() for row in data["cases"]]
     require(len({c["id"] for c in cases}) == len(cases)
             and {c["id"] for c in cases}.isdisjoint(c["id"] for c in r["cases"]),
@@ -397,12 +390,6 @@ def submit_candidate(r, task, data, files):
         expected = {tc["id"]:tc for suite in r["plan"]["suites"] for tc in suite["cases"]
                     if tc["ac"] in t["criteria"]}
         require(expected == {tc["id"]:tc for tc in cases}, "Changed suite cases")
-        for suite in r["plan"]["suites"]:
-            for tc in suite["cases"]:
-                if tc["action"] == "phpunit" and tc["input"].split("::")[0] in changes:
-                    suites.check_method(proposed, tc["input"])
-        added = {p:v for p,v in changes.items() if p in r["plan"]["new_tests"]}
-        require(t.get("locked_tests",added) == added, "Cannot change locked test source")
     else:
         expected = {(ac, cat) for ac in t["criteria"] for cat in r["plan"]["ac"][ac]["coverage"]}
         require(len(cases) == len(expected) and
@@ -413,7 +400,28 @@ def submit_candidate(r, task, data, files):
                 "Missing coverage or changed expected")
     if "locked_cases" in t:
         require(t["locked_cases"] == cases, "Cannot weaken locked tests")
+    return cases
+
+
+def submit_candidate(r, task, data, files):
+    t = r["tasks"].get(task)
+    require(t and t["state"] == "working" and t["until"] > time.time()
+            and data.get("lease") == t["lease"], "Live task lease required")
+    changes = data["files"]
+    require(set(changes) == set(t["paths"]), "Expected exact approved files")
+    proposed = scope.submit(files, r["tasks"], t, r["changes"], changes)
+    for proof in r["plan"]["invariants"].values():
+        require(proof["quote"] in [line.strip() for line in proposed[proof["file"]][0].decode().splitlines()],
+                "Legacy invariant removed")
+    maintenance.inspect(files,changes,r["plan"].get("maintenance",{}))
+    cases = validate_cases(r, t, data)
     if r["plan"].get("suites"):
+        for suite in r["plan"]["suites"]:
+            for tc in suite["cases"]:
+                if tc["action"] == "phpunit" and tc["input"].split("::")[0] in changes:
+                    suites.check_method(proposed, tc["input"])
+        added = {p:v for p,v in changes.items() if p in r["plan"]["new_tests"]}
+        require(t.get("locked_tests",added) == added, "Cannot change locked test source")
         t["locked_tests"] = added
     t.update(state="testing", locked_cases=cases, accepted_lease=digest(t["lease"]))
     t.pop("lease")
@@ -484,7 +492,8 @@ def reconcile_calls(r, calls):
         r["qa"].update(verdict="BLOCKED", reason="Offload occurred despite audit waiver")
     elif calls and r["plan"].get("dispatch"):
         if not all(c["cost"] == 0 and c["model"] and c["mid"] and
-                   (c["status"] == "ok" or (c["role"] == "jev" and c["status"].startswith("ok ")))
+                   (c["status"] == "ok" or c.get("cli_fallback_verified") is True
+                    or (c["role"] == "jev" and c["status"].startswith("ok ")))
                    for c in calls):
             return
         for task, role in r["plan"]["dispatch"].items():
@@ -502,10 +511,29 @@ def reconcile_calls(r, calls):
 def ledger_rows(root, project, run):
     from .core import Hub
     with Hub(root, project).db() as db:
-        return [dict(row) for row in db.execute(
+        rows = [dict(row) for row in db.execute(
             "SELECT c.rowid,task,role,mid,model,status,cost,p.* FROM calls c "
             "LEFT JOIN proposals p ON p.call_id=c.rowid "
             "WHERE project=? AND run=? ORDER BY c.rowid", (project, run))]
+
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='cli_attempts'").fetchone():
+            recovered = {row[0] for row in db.execute("""
+                SELECT a.call_id FROM cli_attempts a JOIN cli_attempts b ON a.job=b.job
+                JOIN cli_jobs j ON j.id=a.job JOIN calls x ON x.rowid=a.call_id
+                JOIN calls y ON y.rowid=b.call_id JOIN proposals p ON p.call_id=y.rowid
+                WHERE j.project=? AND j.run=? AND j.state='SUBMITTED'
+                AND a.result IN ('quota','login') AND b.result='ok' AND b.call_id>a.call_id
+                AND x.status='cli:'||a.result AND y.status='ok' AND a.nonce<>b.nonce
+                AND length(a.container)=64 AND length(b.container)=64
+                AND x.mid='cli:'||a.profile AND y.mid='cli:'||b.profile
+                AND x.project=j.project AND y.project=j.project AND x.run=j.run AND y.run=j.run
+                AND x.task=j.task AND y.task=j.task AND x.role=y.role
+                AND p.lease_hash=json_extract(j.body,'$.lease_hash')
+                AND p.package=json_extract(j.body,'$.package')""",(project,run))}
+            for row in rows:
+                if row["rowid"] in recovered:
+                    row["cli_fallback_verified"] = True
+        return rows
 
 
 def check_role(r, role):
@@ -673,9 +701,11 @@ def transition(r, action, task, data, files, now):
             t = tasks[task]
             require(t["state"] == "todo" or
                     (t["state"] == "working" and t["until"] <= now), "Task unavailable")
+            active = [x for x in tasks.values() if x["state"] == "working" and x["until"] > now]
             require(all(tasks[n]["state"] == "testing" for n in t["needs"])
-                    and not any(x["state"] == "working" and x["until"] > now
-                                for x in tasks.values()), "Dependency or active lease")
+                    and len(active) < (2 if r.get("mode") in ("dev","quick","fix","refactor") else 1)
+                    and all(set(t["paths"]).isdisjoint(x["paths"]) for x in active),
+                    "Dependency or active lease")
             t.update(state="working", lease=uuid.uuid4().hex, until=now+3600)
         else:
             require(action == "submit", "Phase 2 only")
@@ -731,11 +761,11 @@ def documents(r, files):
     if r.get("plan",{}).get("suites"):
         docs["RUNNERS.json"] = dump({s["id"]:dict(image=s["image"],argv=sandbox.argv(s["kind"],suites.adapter(s)))
                                       for s in r["plan"]["suites"]})
-    docs["TASKS.md"] = "# Tiến độ\n\n" + dump({
+    docs["TASKS.md"] = "# Task status\n\n" + dump({
         k: {a: b for a, b in t.items() if a != "lease"} for k, t in r["tasks"].items()
     })
     if "analysis" in r["notes"]:
-        docs["ANALYSIS.md"] = "# Chỉ đọc · chưa xác minh\n" + r["notes"]["analysis"]
+        docs["ANALYSIS.md"] = "# Read only · unverified\n" + r["notes"]["analysis"]
     if r["changes"]:
         docs["QC_TEST_PLAN.md"] = "# Testcase\n\n" + dump(r["cases"])
         docs["proposal.json"] = dump(r["changes"])
@@ -744,20 +774,25 @@ def documents(r, files):
             for line in difflib.unified_diff(files.get(p, (b"",))[0].decode().splitlines(True),
                                               value.splitlines(True), "before/"+p, "after/"+p)
         )
+    if r.get("native_report"):
+        docs["LEGACY_IMPACT.md"] = maintenance.report(r,r["native_report"].get("impact",{}),files)
+    elif r["changes"] and "plan" in r:
+        docs["LEGACY_IMPACT.md"] = maintenance.report(r,r.get("legacy_impact",{}),files)
     if "assessment" in r:
         docs["SESSION_REVIEW.json"] = dump(r["assessment"])
     if "qa" in r:
         qa = r["qa"]
-        lines = ["# Báo cáo kiểm chứng", r["id"], qa["verdict"],
-                 r.get("review", "Chưa duyệt"), r.get("attestation", ""), qa.get("reason", ""),
-                 "Phạm vi dọn dẹp: " + qa.get("cleanup_scope", "chưa xác minh"),
-                 "Dữ liệu thử còn lại: " + str(qa["leftovers"] if qa["leftovers"] is not None
-                                                else "chưa xác minh")]
+        lines = ["# QA Report", r["id"], qa["verdict"],
+                 r.get("review", "Pending review"), r.get("attestation", ""), qa.get("reason", ""),
+                 "Cleanup scope · " + qa.get("cleanup_scope", "unverified"),
+                 "Test leftovers · " + str(qa["leftovers"] if qa["leftovers"] is not None
+                                                else "unverified")]
         for key, case in qa["results"].items():
-            lines.append(f'{case["ac"]} / {key} · {case["status"]} · Mong đợi '
-                         f'{case["expected"]} · Thực tế {case["actual"]}')
+            lines.append(f'{case["ac"]} / {key} · {case["status"]} · Expected '
+                         f'{case["expected"]} · Actual {case["actual"]}')
         if r["state"] == "blocked":
-            lines.append("Dừng. Xem bằng chứng và đề xuất quay Phase 2 nếu cần sửa.")
+            lines.append("Stop. Review evidence and propose returning to Phase 2 if needed.")
+        lines.append("Legacy Impact Report · LEGACY_IMPACT.md")
         docs["QA_REPORT.md"] = "\n\n".join(lines) + "\n\n~~~json\n" + dump(qa) + "\n~~~\n"
         docs["stdout.log"] = qa["stdout"]
     return docs
@@ -845,6 +880,9 @@ class Factory(Engine):
                 if action in ("approve", "claim", "submit", "qa", "review"):
                     from .recovery import peer_check
                     peer_check(self, db, r, approving=action == "approve")
+                if (action=="qa" or (action=="review" and data.get("decision")=="accept")) and r.get("plan") and r.get("changes"):
+                    require(r.get("approval") == package(r), "Approval invalidated")
+                    r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}))
                 if action == "qa":
                     # Commit a durable intent before starting the external runner.
                     # A crash must never result in a silent duplicate execution.
@@ -861,6 +899,10 @@ class Factory(Engine):
                     require(self.get(db, project, run)["version"] == version, "Stale QA")
                 try:
                     transition(r, action, task, data, files, now)
+                    if action=="submit":
+                        r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}))
+                    elif action in ("reopen","repair","plan"):
+                        r.pop("legacy_impact",None)
                 except (KeyError, IndexError, TypeError, AttributeError, ValidationError) as exc:
                     raise ValueError("Invalid phase payload: " + str(exc)[:500]) from None
             if action == "qa" and r["qa"]["verdict"] == "PASS":
@@ -906,6 +948,7 @@ class Factory(Engine):
             for name, text in documents(r, files).items():
                 with (path / name).open("x", encoding="utf8", newline="") as stream:
                     stream.write(text)
+            r.pop("legacy_impact",None)
             for sha, encoded in r.get("qa", {}).get("artifacts", {}).items():
                 with (path / (sha + ".jpg")).open("xb") as stream:
                     stream.write(base64.b64decode(encoded, validate=True))

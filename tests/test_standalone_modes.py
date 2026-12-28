@@ -54,7 +54,7 @@ def test_native_scope_and_evidence(tmp_path,monkeypatch):
     e,key,rid = sess
     monkeypatch.setattr(factory,"confirm",lambda *a:None)
     plan = tmp_path/"native.json"
-    plan.write_text(json.dumps(dict(regions={"A.php":[2,2]},cases={"TC-1":"ok"},
+    plan.write_text(json.dumps(dict(regions={"A.php":[2,2]},maintenance={"A.php":{"comments":"Update approved fixture label"}},cases={"TC-1":"ok"},
                                     intent="fix",preserve="unchanged")))
     command(sess,"native",file=plan)
     dashboard = subprocess.check_output([sys.executable,"integrations/standalone/run.py","--root",str(e.folder),"dashboard",rid],
@@ -65,6 +65,7 @@ def test_native_scope_and_evidence(tmp_path,monkeypatch):
     (e.folder/"A.php").write_text("<?php\n// improved\n// preserve\n")
     report = command(sess,"native-check")
     assert not report["scope_errors"] and report["cases"]["TC-1"]["status"]=="NOT RUN"
+    assert report["impact"]["A.php"]["signals"]==["comments"]
     evidence = tmp_path/"evidence.json"
     evidence.write_text(json.dumps(dict(candidate=report["candidate"],cases={"TC-1":dict(
         actual="ok",exit=0,argv=["phpunit"],stdout="local result")})))
@@ -205,7 +206,7 @@ def test_paired_modes_and_return(tmp_path, monkeypatch):
     monkeypatch.setattr(factory,"confirm",lambda *a:None)
     command(a,"link",peer=b[0].folder,peer_run=b[2],peer_version=1)
     spec=tmp_path/"scope.json"
-    spec.write_text(json.dumps(dict(intent="label",preserve="legacy",regions={"A.php":[2,2]},cases={"TC-1":"ok"})))
+    spec.write_text(json.dumps(dict(intent="label",preserve="legacy",regions={"A.php":[2,2]},maintenance={"A.php":{"comments":"Update approved fixture label"}},cases={"TC-1":"ok"})))
     with pytest.raises(ValueError,match="peer-version"):
         command(a,"native",file=spec)
     with pytest.raises(ValueError,match="Stale"):
@@ -264,7 +265,7 @@ def test_native_rechecks_decisions(tmp_path,monkeypatch):
     e.apply(key,"local-agent","frontier",rid,1,summary="clarify",data={"questions":[question]})
     e.apply(key,"local-agent","decision",rid,2,summary="answer",data={"X":"yes"})
     spec=tmp_path/"scope.json"
-    spec.write_text(json.dumps(dict(intent="label",preserve="flow",regions={"A.php":[2,2]},cases={"TC-1":"ok"})))
+    spec.write_text(json.dumps(dict(intent="label",preserve="flow",regions={"A.php":[2,2]},maintenance={"A.php":{"comments":"Update approved fixture label"}},cases={"TC-1":"ok"})))
     command(sess,"native",file=spec)
     (e.folder/"A.php").write_text("<?php\n// new\n// preserve\n")
     command(sess,"native-close")
@@ -318,7 +319,7 @@ def test_legacy_split_mode_recovery(tmp_path,monkeypatch):
         row=e.get(db,key,rid)
         current,files=snapshot(e.folder)
         originals=lifecycle.begin_native(row,files,dict(intent="change",preserve="flow",
-            regions={"A.php":[2,2]},cases={"TC-1":"expected"}))
+            regions={"A.php":[2,2]},maintenance={"A.php":{"comments":"Update approved fixture label"}},cases={"TC-1":"expected"}))
         lifecycle.save(e,db,key,row,"native",current)
         (Path(row["reports"])/"native-originals.json").write_text(json.dumps(originals))
     (e.folder/"A.php").write_text("<?php\n// new\n// preserve\n")

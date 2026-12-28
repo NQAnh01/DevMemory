@@ -46,6 +46,11 @@ D submit ID reads one JSON object on stdin. Always use the last version, no shel
 Example envelope:
     {"version":1,"action":"frontier","summary":"decisions needed","data":{"questions":[{"id":"D1","topic":"operation","question":"Which result?","options":["sum","product"],"recommendation":"sum","depends":[],"source":{"file":"calc.py","line":1,"finding":"currently subtracts","quote":"def add(x,y): return x-y"}}]}}
 
+For maintenance read maintenance.md once before planning, including on resume if missing.
+Match local conventions. Preserve unapproved behavior, however odd. No new comments without
+permission except one English field block above each new migration class. Ask in Phase 1
+if explanation is necessary. Keep code and reports in English. UI text may be Vietnamese.
+
 ## Phase 1
 
 Read relevant requirements, rules, active plans, architecture, contracts, existing tests and

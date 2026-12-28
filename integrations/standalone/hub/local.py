@@ -167,7 +167,8 @@ def write_local(engine, project, args):
 
     if op == "apply":
         require(digest(current) == r["baseline"], "Local work changed")
-        from . import scope
+        from . import scope, maintenance
+        maintenance.inspect(files,r["changes"],r.get("plan",{}).get("maintenance",{}))
         regions, edits = scope.combine(r["tasks"])
         scope.check(files, regions, r["changes"], edits)
         require(all(p not in files or files[p][1] in (0o644, 0o755) for p in paths),

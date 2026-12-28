@@ -85,6 +85,10 @@ def reserve(hub, mid, m, role, run, task, payload):
         ).fetchone()
         p = json.loads(policy[0]) if policy else {}
         check_budget(p,m)
+        if task and db.execute("SELECT 1 FROM sqlite_master WHERE name='cli_jobs'").fetchone():
+            require(not db.execute("SELECT 1 FROM cli_jobs WHERE project=? AND run=? AND task=? "
+                                   "AND state IN ('READY','RUNNING','WAITING','PROPOSED','UNCERTAIN')",
+                                   (hub.project,run,task)).fetchone(),"CLI checkpoint exists")
         if role != "probe":
             require(
                 p.get("enabled")

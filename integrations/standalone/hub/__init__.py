@@ -158,7 +158,9 @@ def worker(hub, engine, args, body=None):
                 dict(id=i, name=m["model"], free=m["free"]) for i, m in options
             ]
             require(options, "Chosen tier blocked by pricing policy")
+        from .maintenance import BRIEF
         brief = (
+            BRIEF+"\n"+
             json.dumps(
                 {k: t[k] for k in ("paths", "goal", "criteria")}, ensure_ascii=False
             )

@@ -33,7 +33,7 @@ AGENTS = {
 
 
 LOCAL = HOME / ".devagent"
-BUNDLE = HUB / "integrations" / "standalone"
+BUNDLE = HUB / "standalone"
 DEFAULT_AGENTS = list(AGENTS)
 # Server-mode $dev skills (with references/) that Standalone must not overwrite.
 SERVER_DEV = (SHARED / "dev", CLAUDE_SKILLS / "dev")

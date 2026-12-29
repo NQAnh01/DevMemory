@@ -4,14 +4,14 @@ Start with the entry point used by the person reporting the issue. The local wor
 
 ## Standalone request path
 
-1. [Antigravity](../integrations/standalone/dev.md), [VS Code Codex](../integrations/standalone/codex/dev/SKILL.md) and [Claude Code](../integrations/standalone/claude/dev/SKILL.md) load the [shared Standalone instructions](../skills/dev/references/standalone.md).
-2. [The launcher](../integrations/standalone/devagent) starts the installed Python environment. [run.py](../integrations/standalone/run.py) resolves the project root and dispatches CLI commands.
-3. [Factory](../integrations/standalone/hub/factory.py) validates discovery, approval, tasks, proposals and receipts using the shared [workflow engine](../app/workflow/engine.py). The local path does not require MCP.
+1. [Antigravity](../standalone/dev.md), [VS Code Codex](../standalone/codex/dev/SKILL.md) and [Claude Code](../standalone/claude/dev/SKILL.md) load the [shared Standalone instructions](../skills/dev/references/standalone.md).
+2. [The launcher](../standalone/devagent) starts the installed Python environment. [run.py](../standalone/run.py) resolves the project root and dispatches CLI commands.
+3. [Factory](../standalone/hub/factory.py) validates discovery, approval, tasks, proposals and receipts using the shared [workflow engine](../app/workflow/engine.py). The local path does not require MCP.
 4. Approved candidates use isolated QA. The user reviews evidence before any optional local apply or stage.
 
 ## Standalone source map
 
-All paths in this table are relative to [integrations/standalone/hub](../integrations/standalone/hub).
+All paths in this table are relative to [standalone/hub](../standalone/hub).
 
 | Files | Responsibility |
 | --- | --- |
@@ -33,6 +33,8 @@ All paths in this table are relative to [integrations/standalone/hub](../integra
 
 | Path | Purpose |
 | --- | --- |
+| [standalone](../standalone) | DevAgent Standalone bundle: CLI launcher, run.py, hub package, IDE skills and workflows for Codex, Claude Code and Antigravity |
+| [standalone/qa-images](../standalone/qa-images) | Offline QA runner image builders and synthetic fixtures |
 | [devagent.sh](../devagent.sh), [scripts](../scripts) | Standalone reinstall, shared installer, optional live diagnostic tools |
 | [skills](../skills), [rules](../rules), [templates](../templates) | IDE guidance, reusable procedures and client templates. Edit source here rather than modifying installed copies |
 | [app/main.py](../app/main.py), [app/workflow](../app/workflow) | Server web and MCP entry points, workflow API and shared engine |
@@ -40,10 +42,11 @@ All paths in this table are relative to [integrations/standalone/hub](../integra
 | [app/auth.py](../app/auth.py), [app/team.py](../app/team.py), [app/safety.py](../app/safety.py) | Accounts, permissions and shared input checks |
 | [app/embedding.py](../app/embedding.py), [app/tokens.py](../app/tokens.py) | Local embeddings and offline token accounting |
 | [app/templates](../app/templates), [app/static](../app/static), [app/locales](../app/locales) | Server UI, assets and localization |
-| [integrations](../integrations) | Editor configuration, optional user hooks, proxy example and Standalone bundle |
+| [integrations](../integrations) | Server editor configuration, optional user hooks and proxy example |
 | [config](../config), [compose.yaml](../compose.yaml), [Dockerfile](../Dockerfile) | Example project mappings and local server container setup |
 | [railway.toml](../railway.toml), [app/cloud.py](../app/cloud.py) | Optional hosted server startup and storage configuration |
-| [tests](../tests), [tests/standalone_qa](../tests/standalone_qa) | Test suites and offline runner builders |
+| [tests](../tests) | Test suites |
+| [docs](.) | Release history, this map, the AI Hub guide and benchmark methodology |
 
 ## State boundaries
 

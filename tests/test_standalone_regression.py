@@ -9,8 +9,8 @@ import sys
 
 import pytest
 
-from integrations.standalone.hub import brief, connections, factory, gateway, lifecycle, recovery, regression
-from integrations.standalone.hub.snapshot import snapshot
+from standalone.hub import brief, connections, factory, gateway, lifecycle, recovery, regression
+from standalone.hub.snapshot import snapshot
 
 
 def fixture(tmp_path):
@@ -57,7 +57,7 @@ def test_other_run_conflict(tmp_path,monkeypatch):
 def test_unreviewed_is_never_passed(tmp_path):
     e,key,ids=fixture(tmp_path)
     def cli(*args,code=0):
-        result=subprocess.run([sys.executable,"integrations/standalone/run.py","--root",str(e.folder),*args],
+        result=subprocess.run([sys.executable,"standalone/run.py","--root",str(e.folder),*args],
             env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())),capture_output=True,text=True)
         assert result.returncode==code,result.stderr
         return json.loads(result.stdout)

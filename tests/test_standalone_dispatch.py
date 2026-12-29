@@ -10,8 +10,8 @@ from threading import Barrier, Event
 
 import pytest
 
-from integrations.standalone.hub import factory, orchestrator as router, recovery, workers
-from integrations.standalone.hub.workers import invoke as real_invoke
+from standalone.hub import factory, orchestrator as router, recovery, workers
+from standalone.hub.workers import invoke as real_invoke
 
 
 @pytest.fixture
@@ -128,7 +128,7 @@ def test_quota_chain(job):
         assert result["qa"]=="PASS",j.engine.read(j.project,j.run).get("qa",{}).get("reason")
     with pytest.raises(ValueError):
         j.execute("dispatch-resume",job=result["job"])
-    data=subprocess.check_output([sys.executable,"integrations/standalone/run.py","--root",
+    data=subprocess.check_output([sys.executable,"standalone/run.py","--root",
         str(j.folder),"dispatch-status",j.run],env=dict(os.environ,PYTHONPATH=str(Path.cwd())))
     assert json.loads(data)[0]["state"]=="SUBMITTED" and j.lease.encode() not in data
 
@@ -390,7 +390,7 @@ def test_early_rejection_visible_in_history(job):
     job.request["lease"]="invalid"
     with pytest.raises(ValueError):
         job.execute()
-    raw=subprocess.check_output([sys.executable,"integrations/standalone/run.py","--root",str(job.folder),
+    raw=subprocess.check_output([sys.executable,"standalone/run.py","--root",str(job.folder),
                                  "history",job.run],env=dict(os.environ,PYTHONPATH=str(Path.cwd())))
     assert json.loads(raw)["dispatch_events"][0]["reason"]=="Stale task lease"
     assert job.lease.encode() not in raw and not job.attempts
@@ -459,7 +459,7 @@ def test_scope_guard_and_dependencies(job):
 
 
 def test_claim_rejection_history(job):
-    cli=[sys.executable,"integrations/standalone/run.py","--root",str(job.folder)]
+    cli=[sys.executable,"standalone/run.py","--root",str(job.folder)]
     env=dict(os.environ,PYTHONPATH=str(Path.cwd()))
     result=subprocess.run(cli+["submit",job.run],input=json.dumps(dict(version=job.row["version"],
         summary="synthetic",action="claim",task="A",data={})),capture_output=True,text=True,env=env)
@@ -571,7 +571,7 @@ def test_adaptive_history(job):
 
 
 def test_managed_wave_respects_lease_and_drift(tmp_path,monkeypatch):
-    from integrations.standalone.hub import brief
+    from standalone.hub import brief
     j=fixture(tmp_path,monkeypatch,split=True)
     args=Namespace(run=j.run,path=None,line=None,profile="balanced",page=1,find=None,since=None)
     first=brief.build(j.engine,j.project,args)

@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from app.workflow.engine import Engine
-from integrations.standalone.hub import gateway, sandbox
-from integrations.standalone.hub.snapshot import snapshot, candidate
-from integrations.standalone.hub import maintenance
-from integrations.standalone.hub.navigation import impact, menu
+from standalone.hub import gateway, sandbox
+from standalone.hub.snapshot import snapshot, candidate
+from standalone.hub import maintenance
+from standalone.hub.navigation import impact, menu
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def test_real_container(repo, mode):
 
 
 def test_exchange(tmp_path):
-    from integrations.standalone.hub.exchange import exchange, usage
+    from standalone.hub.exchange import exchange, usage
 
     (tmp_path / "data").mkdir()
     engine = Engine(tmp_path)
@@ -114,7 +114,7 @@ def test_quota_headers():
 
 
 def test_native_lease():
-    from integrations.standalone.hub.factory import submit_candidate
+    from standalone.hub.factory import submit_candidate
     task = dict(state="working", until=10**12, lease="real")
     with pytest.raises(ValueError, match="lease"):
         submit_candidate({"tasks": {"T": task}}, "T", {"lease": "wrong"}, {})
@@ -196,7 +196,7 @@ def test_reject_fake_pass(monkeypatch, fault):
 
 
 def test_legacy_and_quick(tmp_path, repo):
-    from integrations.standalone.hub.factory import Factory
+    from standalone.hub.factory import Factory
     old = Engine(tmp_path).apply("p", "a", "start", summary="old")
     engine = Factory(tmp_path, repo)
     assert engine.read("p", old["id"])["title"] == "old"
@@ -213,7 +213,7 @@ def test_legacy_and_quick(tmp_path, repo):
 
 def test_local_index_and_history(tmp_path):
     import subprocess
-    from integrations.standalone.hub.local import client, READS
+    from standalone.hub.local import client, READS
     root = tmp_path / "repo"
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
@@ -242,8 +242,8 @@ def test_ui_evidence():
 
 def test_explicit_stage_preserves_index(tmp_path, monkeypatch):
     import subprocess
-    from integrations.standalone.hub import local
-    from integrations.standalone.hub.snapshot import digest
+    from standalone.hub import local
+    from standalone.hub.snapshot import digest
     root = tmp_path / "local"
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
@@ -278,7 +278,7 @@ def test_explicit_stage_preserves_index(tmp_path, monkeypatch):
 
 
 def test_conflict_and_lease_recovery(monkeypatch):
-    from integrations.standalone.hub import factory
+    from standalone.hub import factory
     monkeypatch.setattr(factory, "confirm", lambda *_: None)
     r = dict(state="active", tasks={"T": dict(lease="k", state="working", paths=["T"])}, index=1,
              approval="old", decisions={"D1": "keep", "D2": "conflict"}, conflicts=[],

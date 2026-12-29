@@ -169,13 +169,13 @@ Paired actions also require the peer version and appropriate peer input. Native 
 
 `doctor` reports the manifest, profile and materialization limits. A large source tree can be hashed without copying it into each sandbox. Inspect skipped paths and reviewed generated-directory exclusions. Do not hide relevant public assets, migrations, seeds or documentation to bypass limits. Keep secrets and logs out of runner inputs. A suite payload is limited to 20,000 files and 64 MiB.
 
-Use reviewed, immutable local Docker image IDs. The offline examples in [tests/standalone_qa](tests/standalone_qa) depend on specific Linux packages. Inspect each builder before use. The PHP builder takes an extracted PHP 7.4 usr tree and a reviewed vendor directory. The Vue builder takes offline node_modules. Use synthetic fixtures only. Never connect QA to an existing application database or service.
+Use reviewed, immutable local Docker image IDs. The offline examples in [standalone/qa-images](standalone/qa-images) depend on specific Linux packages. Inspect each builder before use. The PHP builder takes an extracted PHP 7.4 usr tree and a reviewed vendor directory. The Vue builder takes offline node_modules. Use synthetic fixtures only. Never connect QA to an existing application database or service.
 
 ~~~bash
-export DEVAGENT_QA_IMAGE=$(bash tests/standalone_qa/image.sh)
-export DEVAGENT_UI_IMAGE=$(bash tests/standalone_qa/ui-image.sh)
-export DEVAGENT_PHP_IMAGE=$(bash tests/standalone_qa/php-image.sh /offline/php/usr /offline/app/vendor)
-export DEVAGENT_VUE_IMAGE=$(bash tests/standalone_qa/ui-image.sh /offline/vue/node_modules)
+export DEVAGENT_QA_IMAGE=$(bash standalone/qa-images/image.sh)
+export DEVAGENT_UI_IMAGE=$(bash standalone/qa-images/ui-image.sh)
+export DEVAGENT_PHP_IMAGE=$(bash standalone/qa-images/php-image.sh /offline/php/usr /offline/app/vendor)
+export DEVAGENT_VUE_IMAGE=$(bash standalone/qa-images/ui-image.sh /offline/vue/node_modules)
 python -m pytest -q
 ~~~
 
@@ -289,4 +289,4 @@ Inspect dispatch_events in history and the dashboard. ACTIVE means a process sti
 
 ## Optional server workflow
 
-For team memory and the server-backed transport, see [server setup](README.md#devmemory-server) and [AI Hub](AI-HUB.md). Use `python scripts/ai_hub.py status --agent codex` to check that separate integration. Never switch transports mid-run. Live benchmarks may consume account quota. Run only when explicitly authorized.
+For team memory and the server-backed transport, see [server setup](README.md#devmemory-server) and [AI Hub](docs/AI-HUB.md). Use `python scripts/ai_hub.py status --agent codex` to check that separate integration. Never switch transports mid-run. Live benchmarks may consume account quota. Run only when explicitly authorized.

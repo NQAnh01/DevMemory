@@ -5,8 +5,8 @@ from copy import deepcopy
 
 import pytest
 
-from integrations.standalone.hub import brief, factory, intelligence, navigation, recovery, regression
-from integrations.standalone.hub.snapshot import snapshot
+from standalone.hub import brief, factory, intelligence, navigation, recovery, regression
+from standalone.hub.snapshot import snapshot
 
 
 def member(key):
@@ -270,7 +270,7 @@ def test_local_budget_cli(tmp_path):
     root.mkdir()
     (root/"Stock.php").write_text("<?php DB::transaction(function () { reserve(); });")
     def call(*args):
-        raw=subprocess.check_output([sys.executable,"integrations/standalone/run.py","--root",str(root),*args],
+        raw=subprocess.check_output([sys.executable,"standalone/run.py","--root",str(root),*args],
             env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())))
         return json.loads(raw)
     run=call("start","plan","usage")["id"]

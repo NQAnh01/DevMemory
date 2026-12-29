@@ -117,7 +117,7 @@ Resolve the project with `memory_get_project`, then call `memory_get_context` wi
 {"project":"erp","task":"receive stock","feature":"WAREHOUSE","files":["api/Services/StockService.php"],"max_tokens":600,"semantic":false}
 ~~~
 
-Start with 320–600 tokens for a narrow question. The default is 1,200 and the supported range is 128–8,000. The server counts successful response text with an offline tokenizer. The limit excludes tool schemas, model reasoning and subsequent requests. See [benchmark methodology](BENCHMARK.md).
+Start with 320–600 tokens for a narrow question. The default is 1,200 and the supported range is 128–8,000. The server counts successful response text with an offline tokenizer. The limit excludes tool schemas, model reasoning and subsequent requests. See [benchmark methodology](docs/BENCHMARK.md).
 
 | Action | MCP tools |
 | --- | --- |

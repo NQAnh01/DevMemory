@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from integrations.standalone.hub import factory as f, local, sandbox, consent
-from integrations.standalone.hub.navigation import impact
-from integrations.standalone.hub.snapshot import candidate, digest, snapshot
+from standalone.hub import factory as f, local, sandbox, consent
+from standalone.hub.navigation import impact
+from standalone.hub.snapshot import candidate, digest, snapshot
 
 
 def test_verify_cannot_finish_from_text():
@@ -298,7 +298,7 @@ def test_dispatch_receipts_and_closed_ledger():
 
 
 def test_independent_approval_and_routing():
-    from integrations.standalone.hub import worker
+    from standalone.hub import worker
     with pytest.raises(ValueError,match="identity"):
         f.confirm(dict(plan=dict(review_policy="independent")),"approve")
     engine = SimpleNamespace(read=lambda *_:dict(factory=3,state="active"))

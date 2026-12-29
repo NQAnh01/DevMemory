@@ -8,8 +8,8 @@ import sys
 
 import pytest
 
-from integrations.standalone.hub import factory, lifecycle, recovery, sandbox, scope, suites
-from integrations.standalone.hub.snapshot import snapshot
+from standalone.hub import factory, lifecycle, recovery, sandbox, scope, suites
+from standalone.hub.snapshot import snapshot
 
 
 def project(home, name, mode="dev"):
@@ -57,7 +57,7 @@ def test_native_scope_and_evidence(tmp_path,monkeypatch):
     plan.write_text(json.dumps(dict(regions={"A.php":[2,2]},maintenance={"A.php":{"comments":"Update approved fixture label"}},cases={"TC-1":"ok"},
                                     intent="fix",preserve="unchanged")))
     command(sess,"native",file=plan)
-    dashboard = subprocess.check_output([sys.executable,"integrations/standalone/run.py","--root",str(e.folder),"dashboard",rid],
+    dashboard = subprocess.check_output([sys.executable,"standalone/run.py","--root",str(e.folder),"dashboard",rid],
                                         env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())),text=True)
     assert "Native" in dashboard and "NO MANAGED APPROVAL" in dashboard
     with pytest.raises(ValueError,match="managed actions disabled"):
@@ -83,7 +83,7 @@ def test_large_cli(tmp_path):
     folder=tmp_path/"repo"
     folder.mkdir()
     def call(*args):
-        return subprocess.run([sys.executable,"integrations/standalone/run.py","--root",str(folder),*args],
+        return subprocess.run([sys.executable,"standalone/run.py","--root",str(folder),*args],
             capture_output=True,text=True,env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())))
     rid=json.loads(call("start","plan","survey").stdout)["id"]
     body=tmp_path/"body.json"
@@ -189,7 +189,7 @@ class NewTest extends PHPUnit\\Framework\\TestCase {
     assert r["qa"]["verdict"]=="PASS", [(v.get("reason"),v.get("stderr","")[-500:]) for v in r["qa"]["reports"].values()]
     assert len(r["qa"]["results"])==3 and len(set(r["qa"]["container"]))==2
     assert r["qa"]["leftovers"]==0 and len(r["qa"]["artifacts"])==2
-    from integrations.standalone.hub import regression
+    from standalone.hub import regression
     for path,(content,mode) in files.items():
         target=tmp_path/path
         target.parent.mkdir(exist_ok=True,parents=True)
@@ -239,7 +239,7 @@ def test_paired_modes_and_return(tmp_path, monkeypatch):
 def test_brief_cli_and_cache(tmp_path):
     e,key,rid=project(tmp_path,"client")
     def cli(*args,code=0):
-        proc=subprocess.run([sys.executable,"integrations/standalone/run.py","--root",str(e.folder),*args],
+        proc=subprocess.run([sys.executable,"standalone/run.py","--root",str(e.folder),*args],
             capture_output=True,text=True,env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())))
         assert proc.returncode==code,proc.stderr
         return proc.stdout
@@ -290,7 +290,7 @@ def test_interactive_keys(tmp_path):
     env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd()))
     root=tmp_path/"empty"
     root.mkdir()
-    proc=subprocess.Popen([sys.executable,"integrations/standalone/run.py","--root",str(root),"menu"],
+    proc=subprocess.Popen([sys.executable,"standalone/run.py","--root",str(root),"menu"],
                           stdin=slave,stdout=slave,stderr=slave,env=env)
     def read_to(label):
         data=b""
@@ -382,7 +382,7 @@ def test_unrelated_php_assertion_and_unbound_vue():
 
 
 def test_external_caller_requires_frozen_invariant(monkeypatch):
-    from integrations.standalone.hub import navigation
+    from standalone.hub import navigation
     r,plan,files=fixture()
     monkeypatch.setattr(navigation,"related",lambda files:({"Panel.vue":["tests/NewTest.php"]},[]))
     with pytest.raises(ValueError,match="external callers"):
@@ -390,7 +390,7 @@ def test_external_caller_requires_frozen_invariant(monkeypatch):
 
 
 def test_high_risk_dynamic_call_blocked(monkeypatch):
-    from integrations.standalone.hub import navigation
+    from standalone.hub import navigation
     r,plan,files=fixture()
     plan["risk"]="high"
     monkeypatch.setattr(navigation,"related",lambda files:({},["tests/NewTest.php"]))
@@ -413,7 +413,7 @@ def test_stale_approval_never_grants_apply():
 
 
 def test_cli_qa_exit_codes():
-    from integrations.standalone.run import outcome
+    from standalone.run import outcome
     assert outcome({"qa":{"verdict":"FAIL"}})==2
     assert outcome({"qa":"BLOCKED"})==3
     assert outcome({"verdict":"FAIL"})==2

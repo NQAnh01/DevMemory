@@ -7,13 +7,13 @@ import uuid
 
 import pytest
 
-from integrations.standalone.hub import recovery, sandbox
-from integrations.standalone.hub.snapshot import candidate, snapshot, payload
-from integrations.standalone.hub.factory import package
+from standalone.hub import recovery, sandbox
+from standalone.hub.snapshot import candidate, snapshot, payload
+from standalone.hub.factory import package
 
 
 def cli(home, root, *args, ok=True):
-    result = subprocess.run([sys.executable, "integrations/standalone/run.py",
+    result = subprocess.run([sys.executable, "standalone/run.py",
                              "--root", str(root), *args], capture_output=True, text=True,
                             env=dict(os.environ, HOME=str(home), PYTHONPATH=str(Path.cwd())))
     assert (result.returncode == 0) == ok, result.stderr
@@ -69,7 +69,7 @@ def test_lazy(tmp_path, monkeypatch):
     profile.write_text('{"public":"exclude all files"}')
     with pytest.raises(ValueError):
         snapshot(root)
-    monkeypatch.setattr("integrations.standalone.hub.snapshot.LIMIT", 3)
+    monkeypatch.setattr("standalone.hub.snapshot.LIMIT", 3)
     with pytest.raises(ValueError):
         payload({"a": (b"ab", 0), "b": (b"cd", 0)}, ["a", "b"])
 
@@ -150,7 +150,7 @@ def test_git_evidence(tmp_path):
 
 def test_two_approvals_and_drift(tmp_path):
     from types import SimpleNamespace
-    from integrations.standalone.hub.snapshot import digest
+    from standalone.hub.snapshot import digest
     left, right = tmp_path / "client", tmp_path / "api"
     rows = {}
     for root in (left, right):
@@ -189,7 +189,7 @@ def test_adapter_rejects_unsafe_scenario(action, raw, kind):
 @pytest.mark.skipif(not os.getenv("DEVAGENT_QA_IMAGE"), reason="Local QA image required")
 def test_pair_review(tmp_path, monkeypatch):
     from argparse import Namespace
-    from integrations.standalone.hub import factory
+    from standalone.hub import factory
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(factory, "confirm", lambda row, action: None)

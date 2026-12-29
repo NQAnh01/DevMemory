@@ -1,6 +1,6 @@
 # AI Hub
 
-Rules và skills dùng chung cho Claude Code, Codex và Antigravity. Để dùng `/dev` không cần server, xem [Antigravity Standalone](DEVAGENT.md#antigravity-standalone).
+Rules và skills dùng chung cho Claude Code, Codex và Antigravity. Để dùng `/dev` không cần server, xem [Antigravity Standalone](../DEVAGENT.md#antigravity-standalone).
 
 - **Rules** luôn được đọc trong mọi phiên. Rules riêng đặt trong `AGENTS.md` hoặc `CLAUDE.md` của từng dự án.
 - **Skills** chỉ được đọc khi cần tới.
@@ -8,7 +8,7 @@ Rules và skills dùng chung cho Claude Code, Codex và Antigravity. Để dùng
 ## Cấu trúc
 
 ```text
-AI-HUB.md            Hướng dẫn này
+docs/AI-HUB.md       Hướng dẫn này
 rules/               Rules chung, áp dụng cho mọi dự án
 rules/optional/      Rules chỉ dùng khi cần, không tự cài
 skills/<tên>/        Mỗi skill một thư mục, có SKILL.md
@@ -22,7 +22,7 @@ Gõ ở đầu tin nhắn.
 
 | Từ khóa | Việc làm |
 |---|---|
-| `dev <yêu cầu>` | [DevAgent](DEVAGENT.md) tự chọn workflow, lưu quyết định và tiến độ qua MCP |
+| `dev <yêu cầu>` | [DevAgent](../DEVAGENT.md) tự chọn workflow, lưu quyết định và tiến độ qua MCP |
 | `doing task <yêu cầu>` | Phân tích → hỏi → kế hoạch → chia task → viết mã → kiểm thử → review |
 | `quick task <yêu cầu>` | Viết mã → kiểm thử → review |
 | `fix bug <mô tả>` | Tìm nguyên nhân → sửa → kiểm thử → review |
@@ -41,30 +41,30 @@ Ví dụ: `doing task Thêm quét mã QR khi nhập hàng, dùng ở màn hình 
 
 | Tệp | Nội dung |
 |---|---|
-| [workflow.md](rules/workflow.md) | Từ khóa và quy trình |
-| [core.md](rules/core.md) | Cách làm việc chung |
-| [security.md](rules/security.md) | Bảo mật |
-| [git.md](rules/git.md) | Git, và ngoại lệ cho TTD Client, TTD API |
-| [optional/devmemory.md](rules/optional/devmemory.md) | Chỉ dùng cho dự án có kết nối DevMemory |
+| [workflow.md](../rules/workflow.md) | Từ khóa và quy trình |
+| [core.md](../rules/core.md) | Cách làm việc chung |
+| [security.md](../rules/security.md) | Bảo mật |
+| [git.md](../rules/git.md) | Git, và ngoại lệ cho TTD Client, TTD API |
+| [optional/devmemory.md](../rules/optional/devmemory.md) | Chỉ dùng cho dự án có kết nối DevMemory |
 
 ## Skills
 
 | Nhóm | Skill | Công dụng |
 |---|---|---|
-| Quy trình | [analyze-task](skills/analyze-task/SKILL.md) | 1. Phân tích yêu cầu |
-| | [grill-me](skills/grill-me/SKILL.md), [grilling](skills/grilling/SKILL.md) | 2. Hỏi để chốt quyết định |
-| | [make-plan](skills/make-plan/SKILL.md) | 3. Lập kế hoạch |
-| | [split-tasks](skills/split-tasks/SKILL.md) | 4. Chia task |
-| | [implement-task](skills/implement-task/SKILL.md) | 5. Viết mã |
-| | [test-task](skills/test-task/SKILL.md) | 6. Kiểm thử |
-| | [review-changes](skills/review-changes/SKILL.md) | 7. Review |
-| Phụ | [impact-analysis](skills/impact-analysis/SKILL.md) | Lần theo nơi sử dụng, đánh giá rủi ro và chọn bài kiểm thử |
-| | [playwright-skill](skills/playwright-skill/SKILL.md) | Kiểm thử giao diện và luồng web bằng trình duyệt |
-| | [fix-bug](skills/fix-bug/SKILL.md) | Sửa lỗi |
-| | [save-flow](skills/save-flow/SKILL.md) | Ghi lại luồng nghiệp vụ |
-| Công nghệ | [api-standard](skills/api-standard/SKILL.md) | Tra nơi gọi trong Laravel và Vue |
-| | [mysql](skills/mysql/SKILL.md) | MySQL với Laravel |
-| | [postgres](skills/postgres/SKILL.md) | PostgreSQL |
+| Quy trình | [analyze-task](../skills/analyze-task/SKILL.md) | 1. Phân tích yêu cầu |
+| | [grill-me](../skills/grill-me/SKILL.md), [grilling](../skills/grilling/SKILL.md) | 2. Hỏi để chốt quyết định |
+| | [make-plan](../skills/make-plan/SKILL.md) | 3. Lập kế hoạch |
+| | [split-tasks](../skills/split-tasks/SKILL.md) | 4. Chia task |
+| | [implement-task](../skills/implement-task/SKILL.md) | 5. Viết mã |
+| | [test-task](../skills/test-task/SKILL.md) | 6. Kiểm thử |
+| | [review-changes](../skills/review-changes/SKILL.md) | 7. Review |
+| Phụ | [impact-analysis](../skills/impact-analysis/SKILL.md) | Lần theo nơi sử dụng, đánh giá rủi ro và chọn bài kiểm thử |
+| | [playwright-skill](../skills/playwright-skill/SKILL.md) | Kiểm thử giao diện và luồng web bằng trình duyệt |
+| | [fix-bug](../skills/fix-bug/SKILL.md) | Sửa lỗi |
+| | [save-flow](../skills/save-flow/SKILL.md) | Ghi lại luồng nghiệp vụ |
+| Công nghệ | [api-standard](../skills/api-standard/SKILL.md) | Tra nơi gọi trong Laravel và Vue |
+| | [mysql](../skills/mysql/SKILL.md) | MySQL với Laravel |
+| | [postgres](../skills/postgres/SKILL.md) | PostgreSQL |
 
 ## Khi nào agent dùng hai skill này
 
@@ -101,7 +101,7 @@ Trong `AGENTS.md` và `GEMINI.md`, script chỉ quản lý phần nằm giữa h
 
 Mở phiên mới sau khi cài. Để thử, gõ `trace <tên một hàm trong dự án>`.
 
-**Rules riêng của dự án.** Chép [templates/AGENTS.md](templates/AGENTS.md) và [templates/CLAUDE.md](templates/CLAUDE.md) vào thư mục gốc dự án rồi điền thông tin. Nếu đã có hai tệp này, gộp nội dung thay vì ghi đè. `CLAUDE.md` trỏ tới `AGENTS.md`, để các công cụ đọc cùng một nguồn.
+**Rules riêng của dự án.** Chép [templates/AGENTS.md](../templates/AGENTS.md) và [templates/CLAUDE.md](../templates/CLAUDE.md) vào thư mục gốc dự án rồi điền thông tin. Nếu đã có hai tệp này, gộp nội dung thay vì ghi đè. `CLAUDE.md` trỏ tới `AGENTS.md`, để các công cụ đọc cùng một nguồn.
 
 ## Cài và kiểm tra Playwright
 
@@ -128,6 +128,6 @@ Với TTD Client và TTD API, thêm các dòng sau vào `.git/info/exclude` đ�
 
 ## Nguồn
 
-[playwright-skill của lackeyjb](https://github.com/lackeyjb/playwright-skill/tree/dd47a6a023e249eb1b36e9e943eab89d0900865d/skills/playwright-skill) phiên bản 5.0.0, [MIT](skills/playwright-skill/LICENSE). AI Hub điều chỉnh hướng dẫn, trình chạy, cấu hình gói và bổ sung kiểm tra Chromium để dùng chung ở cấp User.
+[playwright-skill của lackeyjb](https://github.com/lackeyjb/playwright-skill/tree/dd47a6a023e249eb1b36e9e943eab89d0900865d/skills/playwright-skill) phiên bản 5.0.0, [MIT](../skills/playwright-skill/LICENSE). AI Hub điều chỉnh hướng dẫn, trình chạy, cấu hình gói và bổ sung kiểm tra Chromium để dùng chung ở cấp User.
 
 `grill-me` và `grilling` của [Matt Pocock](https://github.com/mattpocock/skills). Tài liệu MySQL của [PlanetScale](https://github.com/planetscale/database-skills), tài liệu PostgreSQL của [Supabase](https://github.com/supabase/agent-skills). Đều dùng giấy phép MIT.

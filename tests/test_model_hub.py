@@ -10,8 +10,8 @@ from urllib.request import Request, urlopen
 import pytest
 
 from app.workflow.engine import Engine
-from integrations.standalone.hub import gateway, web, worker
-from integrations.standalone.hub.core import CODERS, ROLES, TYPESAFE, Hub, difficulty
+from standalone.hub import gateway, web, worker
+from standalone.hub.core import CODERS, ROLES, TYPESAFE, Hub, difficulty
 
 
 @pytest.fixture
@@ -225,7 +225,7 @@ def test_quota_and_budget(hub, monkeypatch):
 
 
 def test_terminal_without_web(hub, tmp_path, monkeypatch):
-    from integrations.standalone.hub.terminal import settings
+    from standalone.hub.terminal import settings
 
     def submit(*keys):
         answers = iter((*keys, "0"))

@@ -1,6 +1,6 @@
 import pytest
 
-from integrations.standalone.hub import maintenance as m
+from standalone.hub import maintenance as m
 
 
 @pytest.mark.parametrize("name,old,new,kind",[
@@ -101,7 +101,7 @@ def test_new_production_effects(path,statement):
 
 
 def test_behavior_grant_pins_each_region():
-    from integrations.standalone.hub import scope
+    from standalone.hub import scope
     files={"A.php":(b"dispatch($a);\nkeep();\ndispatch($b);\n",420)}
     regions={"A.php":[[1,1],[3,3]]}
     permission={"A.php":{"effects":"Only change the approved jobs"}}
@@ -143,7 +143,7 @@ def test_field_explanation_required(field):
 def discovery310():
     from pathlib import Path
     import json
-    from integrations.standalone.hub import factory as f
+    from standalone.hub import factory as f
     guide=Path(__file__).parents[1]/"skills/dev/references/isolation.md"
     context,plan,submission=[json.loads(x.split("~~~")[0]) for x in guide.read_text().split("~~~json")[1:]]
     plan["image"]="sha256:"+"a"*64
@@ -223,7 +223,7 @@ def test_discovery_controls(discovery310,rule):
     ("R27","a.php","x\ny\nz\n","b\ny\na\n","R09"),
 ])
 def test_minimal_rules(rule,path,old,new,reason):
-    from integrations.standalone.hub.snapshot import candidate
+    from standalone.hub.snapshot import candidate
     assert rule in m.registry()
     with pytest.raises(ValueError,match=reason):
         candidate({path:(old.encode(),420)},{path:[1,1 if rule=="R07" else len(old.splitlines())]},{path:new})
@@ -253,8 +253,8 @@ def test_rule_signals(rule,path,old,new):
 @pytest.mark.parametrize("rule",["R08","R15","R16","R18","R20","R21","R23","R33"])
 def test_boundary_rules(rule,tmp_path):
     import argparse
-    from integrations.standalone.hub import factory as f, local, consent
-    from integrations.standalone.hub.snapshot import snapshot
+    from standalone.hub import factory as f, local, consent
+    from standalone.hub.snapshot import snapshot
     assert rule in m.registry()
     if rule=="R08":
         with pytest.raises(ValueError,match="R08"):
@@ -343,7 +343,7 @@ def test_rule_upgrade_is_explicit_and_invalidates_grants(discovery310,monkeypatc
 
 
 def test_exact_edit_cannot_hide_spacing_churn():
-    from integrations.standalone.hub.snapshot import candidate
+    from standalone.hub.snapshot import candidate
     with pytest.raises(ValueError,match="R11"):
         candidate({"x.php":(b"$x=1;",420)},{"x.php":[1,1]},{"x.php":"$x = 2;"},{"x.php":{"1":"$x = 2;"}})
     with pytest.raises(ValueError,match="R27"):

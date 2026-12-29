@@ -191,7 +191,7 @@ def test_standalone_claude_code(tmp_path):
         assert "~/.devagent/skills/dev/references/standalone.md" in body
         assert "${CLAUDE_PROJECT_DIR}" in body and "never script it" in body
         # Same instructions as the Codex skill, plus the Claude Code note.
-        codex = (ROOT / "integrations/standalone/codex" / name / "SKILL.md").read_text()
+        codex = (ROOT / "standalone/codex" / name / "SKILL.md").read_text()
         assert all(line in body for line in codex.split("---\n", 2)[2].splitlines())
         assert not (root / name / "agents").exists()
     assert standalone(tmp_path, "status").returncode == 0

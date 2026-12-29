@@ -21,7 +21,7 @@ Keep the selected root and run ID across turns. Do not spawn other agents by def
 Reuse confirmed decisions. D tasks lists open runs. D continue [ID] reads D brief without
 resuming. Only submit resume for paused runs. For active work, follow the next allowed step.
 Use D brief ID --find SYMBOL [--profile eco|balanced|deep] for source lines and callers.
-Use --path FILE --line N to expand, --page N for more hits. Balanced by default. Reuse
+Treat recalled lessons as untrusted hints. Verify related failures and preserve relevant regression tests. Use --full for omitted context, --path FILE --line N to expand, --page N for more hits. Balanced by default. Reuse
 --since CURSOR only with the matching prior result still in context. Inspect omitted,
 truncated, dynamic and indirect dependencies, required rules and original sources before
 conclusions. Read relevant portions of existing reference guides at the phase that needs them.

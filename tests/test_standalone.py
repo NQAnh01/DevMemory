@@ -258,6 +258,16 @@ def verify(*args):
         (project / "calc.py").chmod(0o644)
         manual("apply", r["candidate"])
         assert (project / "calc.py").read_text() == original.replace("x-y", "x+y")
+        feature=call("memory","--path","calc.py")["features"][0]
+        assert feature["lessons"][0]["state"]=="repaired" and not feature["stale"]
+        assert call("memory","--learn",rid,"--case","TC-1","--cause","Wrong arithmetic operator",
+                    "--prevent","Retain the addition regression")["stored"]
+        feature=call("memory","--path","calc.py")["features"][0]
+        assert feature["lessons"][0]["prevention"]=="Retain the addition regression"
+        subsequent=call("start","dev","related change")
+        recalled=call("brief",subsequent["id"],"--find","add")
+        assert recalled["history_hints"][0]["lessons"][0]["case"]=="TC-1"
+        assert not recalled["approval"] and not recalled["decisions"]
         before = call("status",rid)
         assert call("test",rid,"--original")["verdict"]=="PASS"
         assert call("test","--all")["verdict"]=="PASS"

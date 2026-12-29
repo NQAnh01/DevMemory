@@ -20,6 +20,7 @@ def register(commands):
     part.add_argument("--path")
     part.add_argument("--line", type=int)
     part.add_argument("--since")
+    part.add_argument("--full",action="store_true")
     part.add_argument("--page", type=int, default=1)
     commands.add_parser("tasks")
     for name in ("check","watch"):
@@ -115,12 +116,44 @@ def search(db, project, run, files, args):
                 lines = clean(files[path][0].decode()).splitlines()
             require(line<=len(lines), "Line unavailable")
             start = max(1,line-radius)
+            prev=excerpts[-1] if excerpts else None
+            if prev and prev["path"]==path and not prev["truncated"] and start<=prev.get("hits",[prev["line"]])[-1]+radius+1:
+                combined="\n".join(lines[prev["start"]-1:line+radius])
+                if len(combined)<=4000:
+                    prev.setdefault("hits",[prev["line"]]).append(line)
+                    prev.update(text=combined)
+                    continue
             part = "\n".join(lines[start-1:line+radius])
             excerpts.append(dict(path=path,line=line,start=start,sha256=sha,
                                  text=part[:4000],truncated=len(part)>4000))
     return dict(matches=total, excerpts=excerpts, skipped=skipped[:20], skipped_count=len(skipped),
                 next_page=args.page+1 if total>offset+limit else None,
                 scope="Source hints only. Expand partial results and verify dependencies.")
+
+
+def budget(result,profile,phase):
+    from app.workflow.engine import packet_tokens
+    limit={"eco":900,"balanced":1800,"deep":4200}[profile]
+    if phase=="execute":
+        limit=limit*3//4
+    elif phase=="verify":
+        limit=limit*2//3
+    if packet_tokens(result)<=limit:
+        return
+    result["target_tokens"]=limit
+    result["expand"]="Repeat with --full for omitted detail"
+    for feature in reversed(result.get("history_hints",[])):
+        for key in ("facts","contracts","decisions","roots","changed","regressions"):
+            feature.pop(key,None)
+        if packet_tokens(result)<=limit:
+            return
+    for row in reversed(result.get("excerpts",[])):
+        if packet_tokens(result)<=limit:
+            return
+        row.pop("text",None)
+        row["truncated"]=True
+    if packet_tokens(result)>limit:
+        result["over_budget"]="Retained task state and warnings"
 
 
 def build(engine, project, args):
@@ -144,15 +177,21 @@ def build(engine, project, args):
         result["next"]="check drift before proceeding"
     with closing(engine.connect()) as db, db:
         details = search(db,project,run,files,args)
-        cursor = digest([project,run,r["version"],current,args.profile,args.find,args.path,args.line,args.page,details])
+        from . import intelligence
+        details.update(intelligence.hints(db,project,r,manifest,files,details,args))
+        full=getattr(args,"full",False)
+        cursor = digest([project,run,r["version"],current,full,args.profile,args.find,args.path,args.line,args.page,details])
         result.update(cursor=cursor)
         if args.since==cursor:
+            result={k:result[k] for k in ("id","version","phase","state","cursor","baseline_changed","next")}
             result["unchanged"]=True
         else:
             result.update(details,decisions={k:[v.get("topic"),v["answer"]] for k,v in r["decisions"].items()},
                           frontier=list(r["frontier"]),pending=list(r.get("pending_topics",{})),
                           tasks={k:v["state"] for k,v in r["tasks"].items()},ready=r["ready"],
                           acceptance=list(plan.get("ac",{})),qa=r.get("qa",{}).get("verdict"))
+            if not full:
+                budget(result,args.profile,phase)
         require(engine.get(db,project,run)["version"]==r["version"], "Run changed, retry")
         engine.record(db,project,phase,"brief",{k:v for k,v in vars(args).items() if k!="root"},result)
     return result

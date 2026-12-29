@@ -97,23 +97,40 @@ def validate_pair(r, other, final=False):
     a, b = r["plan"], other["plan"]
     shared = a["ac"].keys() & b["ac"].keys()
     def contract(value):
-        try:
-            obj = json.loads(value)
-            if isinstance(obj, (dict,list)):
-                return digest(obj)
-        except ValueError:
-            pass
+        def unique(pairs):
+            require(len(dict(pairs))==len(pairs),"Duplicate contract key")
+            return dict(pairs)
+        require(value.strip(),"Missing contract")
+        if value.lstrip().startswith(("{","[")):
+            obj=json.loads(value,object_pairs_hook=unique)
+            require(obj,"Empty contract")
+            return digest(obj)
         return digest(value.strip().encode())
-    if a.get("suites") or b.get("suites"):
-        require(a.get("suites") and b.get("suites") and all(
-                a["ac"][k]["then"] == b["ac"][k]["then"] for k in shared),
-                "Shared business AC mismatch")
-    require(contract(a["contracts"]) == contract(b["contracts"]) and shared
-            and (a.get("adapter") != b.get("adapter")
-                 or all(a["ac"][k]["then"] == b["ac"][k]["then"] for k in shared)),
-            "Shared contract or acceptance mismatch")
+    require(contract(a["contracts"])==contract(b["contracts"]) and shared
+            and bool(a.get("suites"))==bool(b.get("suites")), "Shared contract or acceptance mismatch")
+    business=a.get("shared_business",{})
+    require(business==b.get("shared_business",{}) and business.keys()<=shared,
+            "Shared business contract mismatch")
+    for key in shared:
+        left,right=a["ac"][key],b["ac"][key]
+        require(all(isinstance(ac.get(k),str) and ac[k].strip()
+                    for ac in (left,right) for k in ("given","when","then"))
+                and left.get("coverage") and left["coverage"]==right.get("coverage"),
+                "Incomplete shared acceptance or coverage mismatch")
+        if key in business:
+            actions=[{tc["action"] for suite in plan["suites"] for tc in suite["cases"] if tc["ac"]==key}
+                     for plan in (a,b)]
+            require(all(actions) and business[key]["coverage"]==left["coverage"],
+                    "Missing shared observation")
+            require({frozenset(v) for v in actions}=={frozenset(["phpunit"]),frozenset(["vue"])}
+                    and all(business[key].get(next(iter(action)))==criterion
+                            for action,criterion in zip(actions,(left,right))),
+                    "Cross-adapter observation mismatch")
+            continue
+        require(left==right,"Shared acceptance mismatch: "+key)
     for key in r["decisions"].keys() & other["decisions"].keys():
-        require(r["decisions"][key]["answer"] == other["decisions"][key]["answer"],
+        require(all(r["decisions"][key].get(field)==other["decisions"][key].get(field)
+                    for field in ("topic","question","answer")),
                 "Conflicting shared decision")
 
 

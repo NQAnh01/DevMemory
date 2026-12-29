@@ -1,4 +1,4 @@
-# DevAgent Standalone 3.8.1
+# DevAgent Standalone 3.9
 
 DevAgent coordinates an IDE session, scoped proposals, isolated tests and manual review. The default Managed workflow keeps project edits separate from approval. Native mode lets the IDE write locally under a user-approved scope, with weaker enforcement. Neither requires a DevMemory server.
 
@@ -128,6 +128,10 @@ devagent --root /work/api gate-check API_ID
 devagent --root /work/web link WEB_ID VERSION /work/api API_ID PEER_VERSION
 ~~~
 
+For paired plans, use the same contract on both sides. JSON object key order is irrelevant. Duplicate keys, empty objects and malformed JSON containers are rejected. Each common AC must match given, when, then and coverage. Keep unrelated local criteria under separate IDs. A shared decision ID must have the same topic, question and answer.
+
+For a PHPUnit and Vue pair observing one outcome in different ways, include an identical shared_business object in both plans. Each shared AC entry contains the common given, when, then and coverage plus phpunit and vue fields. Each field contains the exact corresponding technical AC including its coverage. Both plans must bind their test cases to the shared ID. Both observations and their mapping are frozen before approval. A successful pair check still reports integration as NOT RUN. This release has no cross-application runner.
+
 Use link only for eligible existing runs that are not already paired. Both roots need current approval before implementation. If a root changes, inspect drift and use the appropriate refresh or reopen workflow. Never resume from a stale package.
 
 Native requires a deliberate user choice and approved scope. A minimal external scope file can look like this.
@@ -170,6 +174,22 @@ Old execution approvals require a new Phase 1 package. Keep the decision history
 After a confirmed worker exit with a rejected proposal, inspect dispatch-status. Only retry the same lease with explicit confirmation using devagent dispatch-resume RUN JOB --retry-rejected. Uncertain attempts still require reconciliation.
 
 Runner images must emit the expected result schema and evidence for each case. A missing case, skipped assertion, stale receipt, empty successful exit or unverified required audit cannot justify completion. Audit fields cover code, API, security, SAST and offload. Inspect actual cleanup scope before claiming zero leftovers.
+
+### Project intelligence and failure learning
+
+The first brief or memory read builds a local, project-scoped SQLite index. Subsequent reads reparse changed source files and resolve links again across the current file set. Entries store symbol names, import paths and route fingerprints. They do not contain source bodies. Snapshots still hash the project. Gate validation reads live sources independently of this cache. Dynamic references, generated code and conventions outside supported patterns require manual inspection.
+
+Use brief RUN --find SYMBOL to retrieve a relevant neighborhood and up to three historical features during discovery. Adjacent matches share one excerpt. The hits array preserves their line numbers. Eco, balanced and deep target 900, 1800 and 4200 JSON tokens in discovery. Execution targets three quarters and verification two thirds of those amounts. Warnings and decision state can exceed the target. Repeat with --full for the complete page, then --page N to inspect later matches. Reuse --since CURSOR only while retaining the earlier response. A cursor never carries approval.
+
+Memory checks approved evidence and flags stale dependencies. Facts are historical hints. A previous run's decisions do not become decisions on the current run. The same run retains its own decision state. Recheck changed source and resolve conflicts before approval.
+
+After a failed case passes on a different approved candidate in the same package, memory can show its case ID and evidence hash. The CLI never infers a root cause. An optional user annotation can be added locally after review.
+
+~~~bash
+devagent memory --learn RUN --case TC-1 --cause "Duplicate delivery after timeout" --prevent "Replay the same idempotency key"
+~~~
+
+Use short technical descriptions without customer data, secrets, code or logs. Annotations expire from suggestions after 90 days. Failed full retests remain warnings. Partial runs never clear them. Review original evidence before acting on historical suggestions.
 
 ### Replay and memory
 

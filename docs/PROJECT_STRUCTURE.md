@@ -15,6 +15,7 @@ All paths in this table are relative to [integrations/standalone/hub](../integra
 
 | Files | Responsibility |
 | --- | --- |
+| intelligence.py | Project-scoped incremental symbol and route index, failure evidence and expiring lessons |
 | navigation.py, brief.py | Menu, source graph, excerpts, active tasks and bounded context |
 | snapshot.py, scope.py | Baseline manifest, materialization, file modes, line regions and cumulative replacements |
 | maintenance.py | Scoped exception validation, static change signals and Legacy Impact Report |

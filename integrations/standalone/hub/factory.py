@@ -75,7 +75,13 @@ class Suite(Schema):
     cases: list[Case] = Field(min_length=1)
 
 
+class SharedCriterion(Criterion):
+    phpunit: Criterion
+    vue: Criterion
+
+
 class Plan(Schema):
+    shared_business: dict[Key, SharedCriterion] = Field(default_factory=dict)
     maintenance: dict[Text, dict[Text, Text]] = Field(default_factory=dict)
     suites: list[Suite] = Field(default_factory=list)
     new_tests: list[Text] = Field(default_factory=list)
@@ -276,6 +282,11 @@ def prepare(r, data, files):
         data = dict(data)
         data.setdefault("image",data["suites"][0].get("image"))
     plan = Plan.model_validate(data)
+    if plan.shared_business:
+        require(len(r.get("recovery",{}).get("members",{}))==2 and plan.suites and
+                all(k in plan.ac and ac.coverage==plan.ac[k].coverage and
+                    all(value.strip() for value in (ac.given,ac.when,ac.then))
+                    for k,ac in plan.shared_business.items()),"Unbound shared business criteria")
     require(not plan.offload or r.get("sharing"), "Share permission required")
     require(not plan.unknowns and not r["frontier"], "Open frontier or unknowns")
     require(r.get("gate1") and r["gate1"] == digest([r["baseline"], r["context"], r["decisions"]]),
@@ -391,6 +402,7 @@ def prepare(r, data, files):
              plan_version=r["version"] + 1, state="awaiting_approval")
     r["plan"]["caller_review"]=dict(external_callers=len(shared),unresolved=sorted(unresolved)[:15],
                                      unresolved_count=len(unresolved))
+    r["plan"]["dependency_set"]=digest(sorted(affected(files,r["context"]["roots"],graph=graph)[0]))
     r["plan"]["maintenance_version"]="3.8.1"
     r["plan"]["conventions"]=maintenance.conventions(files,set(plan.inputs)-inventory)
     if adapter:

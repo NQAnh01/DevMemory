@@ -30,6 +30,10 @@ def register(commands):
     mem = commands.add_parser("memory")
     mem.add_argument("--feature")
     mem.add_argument("--path")
+    mem.add_argument("--learn",metavar="RUN")
+    mem.add_argument("--case")
+    mem.add_argument("--cause")
+    mem.add_argument("--prevent")
 
 
 def init(db):
@@ -176,32 +180,73 @@ def impacted(r, current, files, paths):
         return True
 
 
-def memory(db, project, current, args):
-    items = []
-    for r in registered(db,project):
-        roots = r["context"]["roots"]
-        if args.path and args.path not in roots:
-            continue
-        if args.feature and args.feature.casefold() not in (r["title"]+" "+" ".join(roots)).casefold():
-            continue
-        try:
-            expected = verified(r)
-        except (OSError,ValueError,KeyError):
-            continue
-        changed = sorted(p for p in set(roots)|set(r["plan"]["inputs"]) if current.get(p)!=expected.get(p))
-        facts = [f for f in r["context"]["facts"] if f["file"] not in r["changes"]
-                 and f["file"] in current and current[f["file"]]==expected.get(f["file"])]
-        items.append(dict(id=r["id"],title=r["title"],roots=roots,changed=changed,
-                          facts=facts[:8],more_facts=len(facts)>8,tests=len(r["cases"]),
-                          contracts=r["plan"]["contracts"] if not changed else None))
-    recent = {}
+def memory(db, project, current, args, *, files, graph, roots=None, title=""):
+    from . import intelligence
+    items=[]
+    recent={}
     for row in history(db,project):
         if row["mode"]=="current" and not row["partial"]:
             recent.setdefault(row["run"],row)
-    for item in items:
-        prior = recent.get(item["id"])
+    for r in registered(db,project):
+        paths=set(r["context"]["roots"])
+        evidence={f["file"] for f in r["context"]["facts"]}
+        linked,unknown=navigation.affected(files,paths,graph=graph)
+        scope=linked|evidence|set(r["plan"]["inputs"])
+        if roots is not None:
+            if not roots.intersection(scope) and title.casefold()!=r["title"].casefold():
+                continue
+        elif (args.path and args.path not in scope) or (args.feature and
+                args.feature.casefold() not in (r["title"]+" "+" ".join(paths)).casefold()):
+            continue
+        try:
+            expected=verified(r)
+        except (OSError,ValueError,KeyError):
+            continue
+        scope.update(d["source"]["file"] for d in r["decisions"].values() if d.get("source"))
+        changed=sorted(p for p in scope if current.get(p)!=expected.get(p))
+        footprint=r["plan"].get("dependency_set")
+        drift=(footprint!=digest(sorted(linked)) if footprint else
+               any(path.endswith(navigation.EXT) and path not in current for path in expected))
+        stale=bool(changed or unknown or drift or current.get(".devagent-profile")!=expected.get(".devagent-profile"))
+        facts=[f for f in r["context"]["facts"] if f["file"] not in r["changes"]
+               and f["file"] in current and current[f["file"]]==expected.get(f["file"])]
+        decisions={}
+        if not stale:
+            for key,d in r["decisions"].items():
+                source=d.get("source")
+                if not source:
+                    continue
+                if source["file"] in r["changes"]:
+                    lines=r["changes"][source["file"]].splitlines()
+                    if source["line"]>len(lines) or lines[source["line"]-1].strip()!=source["quote"]:
+                        continue
+                decisions[key]=[d["topic"],d["answer"]]
+            while True:
+                invalid={key for key in decisions if set(r["decisions"][key].get("depends",[]))-decisions.keys()}
+                if not invalid:
+                    break
+                for key in invalid:
+                    del decisions[key]
+        lessons=intelligence.learning(db,project,r,intelligence.failures(db,project,r))
+        prior=recent.get(r["id"])
+        if prior and prior["verdict"]=="FAIL":
+            lessons.extend(dict(case=k,state="retest failed",attempt=prior["attempt"]) for k in prior["failed"])
+        feature=dict(id=r["id"],title=r["title"],roots=sorted(paths),changed=changed,
+            stale=stale,dependency_drift=drift,unresolved=sorted(unknown)[:12],facts=facts[:8],more_facts=len(facts)>8,
+            tests=len(r["cases"]),contracts=r["plan"]["contracts"] if not stale else None,
+            decisions=decisions,lessons=lessons,
+            regressions=[c["id"] for c in r["cases"] if c["category"]=="regression"])
         if prior:
-            item["last_retest"] = {k:prior.get(k) for k in ("attempt","started","verdict","failed")}
+            feature["last_retest"]={k:prior.get(k) for k in ("attempt","started","verdict","failed")}
+        if roots is not None:
+            feature["facts"]=[{k:v for k,v in f.items() if k!="quote"} for f in facts[:2]]
+            if stale:
+                feature["lessons"]=[{k:v for k,v in x.items() if k not in ("cause","prevention")} for x in lessons]
+            feature["lessons"]=feature["lessons"][:3]
+        items.append(feature)
+    if roots is not None:
+        items.sort(key=lambda item:(not item["lessons"],item["stale"]))
+        items=items[:3]
     return dict(features=items,notice="Historical hints only. Verify dependencies. No decision or approval inherited.")
 
 
@@ -227,7 +272,19 @@ def execute(engine,project,args):
             return dict(history=history(db,project))
         current, files = snapshot(engine.folder)
         if args.command=="memory":
-            return memory(db,project,current,args)
+            from . import intelligence
+            with db:
+                if args.learn:
+                    require(args.case and args.cause and args.prevent and not args.path and not args.feature,
+                            "Use --learn RUN --case TC --cause TEXT --prevent TEXT")
+                    r=engine.get(db,project,args.learn)
+                    verified(r)
+                    rows=intelligence.failures(db,project,r)
+                    intelligence.learning(db,project,r,rows,args)
+                    return dict(run=r["id"],case=args.case,stored=True,approval=False)
+                require(not any((args.case,args.cause,args.prevent)),"Missing --learn RUN")
+                _,graph=intelligence.index(db,project,files)
+                return memory(db,project,current,args,files=files,graph=graph)
         require(bool(args.target) != (args.all or args.affected), "Choose ID, --all or --affected")
         require(not args.path or args.affected, "--path requires --affected")
         require(not (args.affected and args.original), "Affected uses current source")

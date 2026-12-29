@@ -78,7 +78,7 @@ def test_pair():
     def member(key):
         r = dict(id=key, title="sample", baseline=key, decisions={}, gate1="locked",
                  recovery=dict(members={"one": "a", "two": "b"}), state="active", plan_version=2,
-                 plan=dict(kind="FUNC-ONLY", contracts="v1", ac={"AC-1": {"then": "same"}}))
+                 plan=dict(kind="FUNC-ONLY", contracts="v1", ac={"AC-1": dict(given="stock",when="reserve",then="same",coverage=["normal"])}))
         r["package"] = package(r)
         return r
     a, b = member("a"), member("b")
@@ -158,7 +158,7 @@ def test_two_approvals_and_drift(tmp_path):
         row = dict(id=root.name, title="work", baseline=digest({}), decisions={}, gate1="ok",
                    recovery=dict(members={str(left): left.name, str(right): right.name}),
                    state="active", plan_version=3, plan=dict(kind="FUNC-ONLY", contracts="same",
-                                                          ac={"AC-1": {"then": "yes"}}))
+                                                          ac={"AC-1": dict(given="stock",when="reserve",then="yes",coverage=["normal"])}))
         row["package"] = package(row)
         rows[root.name] = row
     engine = SimpleNamespace(folder=left, get=lambda db, project, run: rows[run])

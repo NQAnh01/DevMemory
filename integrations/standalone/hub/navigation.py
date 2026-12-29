@@ -138,34 +138,72 @@ def graph(root):
     return related(snapshot(root)[1])
 
 
-def graph_files(names):
-    files = {n for n in names if n.endswith(EXT)}
-    edges = {}
-    skipped = []
-    for name in sorted(files):
-        if getattr(names, "sizes", {}).get(name, 0) > 512000:
-            skipped.append(name)
+def describe(name, files):
+    if getattr(files,"sizes",{}).get(name,0)>512000:
+        return None
+    try:
+        data=files[name][0]
+        if len(data)>512000:
+            return None
+        src=data.decode()
+        stems=set(imports(name,src))
+    except (SyntaxError, ValueError, OSError, RecursionError):
+        return None
+    symbols=re.findall(r"\b(?:class|interface|trait|function|def|const)\s+(\w+)",src)
+    routes,calls=[],[]
+    dynamic=False
+    if name.endswith(".php"):
+        for dep in re.findall(r"\b(?:use\s+|\\)App\\([\w\\]+)",src):
+            stems.add("app/"+dep.replace("\\","/"))
+        if name.startswith("app/"):
+            for cls in re.findall(r"\b(?:new\s+)?([A-Z]\w*)\s*(?:::|\$\w+)",src):
+                stems.add(posixpath.join(posixpath.dirname(name),cls))
+        dynamic=bool(re.search(r"Route::(?:group|prefix|resource|apiResource)|->(?:observe|dispatch|bind|singleton|listen)\(|\b(?:Event::listen|call_user_func|app|resolve)\s*\(|->\$\w+",src))
+        for verb,uri in re.findall(r"""Route::(get|put|post|patch|delete)\(\s*['"]([^'"]+)""",src,re.I):
+            uri=uri.strip("/")
+            dynamic |= "{" in uri
+            routes.append([verb.lower(),uri])
+            if name.endswith("routes/api.php"):
+                routes.append([verb.lower(),"api/"+uri])
+        symbols.extend(re.findall(r"""(?:Schema::(?:table|create)|DB::table)\(\s*['"](\w+)""",src))
+    elif name.endswith((".vue",".js",".ts",".tsx",".jsx",".mjs")):
+        for verb,uri in re.findall(r"""\b(?:axios|api|http|client)\.(get|put|post|patch|delete)\(\s*['"]([^'"]+)""",src,re.I):
+            calls.append([verb.lower(),uri.split("?")[0].strip("/")])
+        dynamic=bool(re.search(r"""\b(?:axios|api|http|client)\.\w+\(\s*[^'"\s]|\bfetch\(""",src))
+    return dict(stems=sorted(stems),routes=routes,calls=calls,dynamic=dynamic,
+                symbols=sorted(set(symbols))[:128])
+
+
+def resolve(records, links=True):
+    files=set(records)
+    edges,routes,unresolved={},{},set()
+    for name,item in records.items():
+        if item is None:
+            unresolved.add(name)
             continue
-        data = names[name][0]
-        try:
-            if len(data) > 512000:
-                skipped.append(name)
-                continue
-            targets = set()
-            for stem in imports(name, data.decode()):
-                stems = [stem, "src/" + stem] if name.endswith(".py") else [stem]
-                for s in stems:
-                    candidates = [
-                        s,
-                        s + "/__init__.py",
-                        *(s + ext for ext in EXT),
-                        *(s + "/index" + ext for ext in EXT),
-                    ]
-                    targets.update(files.intersection(candidates))
-            edges[name] = sorted(targets - {name})
-        except (SyntaxError, ValueError, OSError, RecursionError):
-            skipped.append(name)
-    return edges, skipped
+        targets=set()
+        for stem in item["stems"]:
+            for s in ([stem,"src/"+stem] if name.endswith(".py") else [stem]):
+                targets.update(files.intersection([s,s+"/__init__.py",*(s+ext for ext in EXT),
+                                                    *(s+"/index"+ext for ext in EXT)]))
+        edges[name]=sorted(targets-{name})
+        if links:
+            if item["dynamic"]:
+                unresolved.add(name)
+            for route in item["routes"]:
+                routes.setdefault(tuple(route),set()).add(name)
+    if links:
+        for name in edges:
+            for call in records[name]["calls"]:
+                matches=routes.get(tuple(call),set())
+                if len(matches)!=1:
+                    unresolved.add(name)
+                edges[name]=sorted(set(edges[name])|matches)
+    return edges,sorted(unresolved)
+
+
+def graph_files(names):
+    return resolve({n:describe(n,names) for n in sorted(names) if n.endswith(EXT)},False)
 
 
 def impact(root, path):
@@ -194,36 +232,7 @@ def impact(root, path):
 
 
 def related(files):
-    """Conservative literal links. Dynamic edges require explicit resolution."""
-    edges, skipped = graph_files(files)
-    routes, calls, unresolved = {}, [], set(skipped)
-    for name in sorted(edges):
-        src = files[name][0].decode()
-        if name.endswith(".php"):
-            for dep in re.findall(r"\b(?:use\s+|\\)App\\([\w\\]+)", src):
-                target = "app/" + dep.replace("\\", "/") + ".php"
-                if target in files and target not in edges[name]:
-                    edges[name].append(target)
-            if re.search(r"Route::(?:group|prefix|resource|apiResource)|->(?:observe|dispatch|bind|singleton|listen)\(|\b(?:Event::listen|call_user_func|app|resolve)\s*\(|->\$\w+", src):
-                unresolved.add(name)
-            for verb, uri in re.findall(r"""Route::(get|put|post|patch|delete)\(\s*['"]([^'"]+)""", src, re.I):
-                uri = uri.strip("/")
-                if "{" in uri:
-                    unresolved.add(name)
-                routes.setdefault((verb.lower(), uri), set()).add(name)
-                if name.endswith("routes/api.php"):
-                    routes.setdefault((verb.lower(), "api/" + uri), set()).add(name)
-        elif name.endswith((".vue", ".js", ".ts", ".tsx", ".jsx")):
-            for verb, uri in re.findall(r"""\b(?:axios|api|http|client)\.(get|put|post|patch|delete)\(\s*['"]([^'"]+)""", src):
-                calls.append((name, verb, uri.split("?")[0].strip("/")))
-            if re.search(r"""\b(?:axios|api|http|client)\.\w+\(\s*[^'"\s]|\bfetch\(""", src):
-                unresolved.add(name)
-    for name, verb, uri in calls:
-        matches = routes.get((verb, uri), set())
-        if len(matches) != 1:
-            unresolved.add(name)
-        edges[name] = sorted(set(edges[name]) | matches)
-    return edges, sorted(unresolved)
+    return resolve({n:describe(n,files) for n in sorted(files) if n.endswith(EXT)})
 
 
 def affected(files, roots, classify=False, graph=None):

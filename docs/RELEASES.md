@@ -2,7 +2,14 @@
 
 This file tracks the Standalone workflow on `feature/agents`. The version numbers describe product milestones. They do not imply published package versions, Git tags or deployments. DevMemory Server has a separate lifecycle.
 
-## 3.8.1 — Maintenance verification (local candidate)
+## 3.9 — Project intelligence and failure learning (local candidate)
+
+- Index changed source files locally, resolve Laravel and Vue relationships, and recall project-specific feature and regression history.
+- Group overlapping excerpts, adjust response size by phase and return minimal unchanged responses. Retain full-page access and all approval checks.
+- Bind shared business criteria and each technical observation on both projects. Pair validation does not execute integration tests.
+- Link failed and subsequently approved cases with optional user annotations. Preserve the 3.8.1 maintenance checks and zero-cost policy.
+
+## 3.8.1 — Maintenance verification
 
 - Bind behavioral grants to exact regions and check contracts, writes, comparison semantics, UI, imports and migration field descriptions. Record local data access patterns and caller coverage.
 - Require a frozen invariant for external static callers. Block unresolved high-risk links and unsupported QA categories. Match approved observations to cases and surface unsuccessful verdicts to shells.

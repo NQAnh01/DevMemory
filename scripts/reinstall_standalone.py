@@ -101,8 +101,10 @@ def plan():
             agents.remove(agent)
     manifest = hub.load()
     standalone = {dst: src for src, dst in hub.items("standalone")}
+    if hub.HOME not in hub.CLAUDE_SKILLS.parents:
+        print(f"Bỏ qua skill Claude Code vì cấu hình nằm ngoài HOME: {hub.CLAUDE}")
     legacy = {dst: src for agent in agents for src, dst in hub.items(agent)}
-    if (set(standalone) & set(legacy)) - {hub.SHARED / "dev"}:
+    if (set(standalone) & set(legacy)) - set(hub.SERVER_DEV):
         raise ValueError("Trùng đường dẫn cấu hình.")
     changes = {}
     for dst, src in legacy.items():
@@ -227,7 +229,7 @@ def reinstall(dry_run, compact=False):
             print(f"Gỡ bản AI Hub: {dst}")
         elif isinstance(src, bytes) and dst.name in ("AGENTS.md", "GEMINI.md"):
             print(f"Gỡ khối rules AI Hub: {dst}")
-    print(f"Cài lại Standalone tại {hub.LOCAL} và hai thư mục workflow global.")
+    print(f"Cài lại Standalone tại {hub.LOCAL}, hai thư mục workflow global và skill Codex, Claude Code.")
     if dry_run:
         print("Chỉ xem trước. Chưa thay đổi dữ liệu.")
         return
@@ -260,7 +262,7 @@ def reinstall(dry_run, compact=False):
         if failures:
             raise RuntimeError(f"Khôi phục chưa đầy đủ. Xem {backup}: {failures}")
         raise
-    print("Đã cài lại. Mở phiên Antigravity mới và thử /dev.")
+    print("Đã cài lại. Mở phiên mới rồi thử /dev (Antigravity, Claude Code) hoặc $dev (Codex).")
 
 
 if __name__ == "__main__":

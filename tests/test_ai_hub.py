@@ -140,7 +140,8 @@ def standalone(home, command):
     return subprocess.run(
         [sys.executable, "-c", "import runpy,sys; hub=runpy.run_path(sys.argv[1]);"
          "sys.exit(int(hub[sys.argv[2]](['standalone'])))", str(SCRIPT), command],
-        env=dict(os.environ, HOME=str(home)), capture_output=True, text=True,
+        env={**{k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": str(home)},
+        capture_output=True, text=True,
     )
 
 
@@ -176,3 +177,52 @@ def test_standalone_respects_server_and_links(tmp_path):
     assert result.returncode == 1 and "dev-plan" in result.stdout
     assert run(tmp_path, "uninstall", "--agent", "standalone").returncode == 0
     assert previous == server.read_bytes() and not list(private.iterdir())
+
+
+def test_standalone_claude_code(tmp_path):
+    assert standalone(tmp_path, "install").returncode == 0
+    root = tmp_path / ".claude/skills"
+    names = {"dev", "dev-plan", "dev-review", "dev-status", "dev-settings"}
+    assert {p.name for p in root.iterdir()} == names
+    for name in names:
+        body = (root / name / "SKILL.md").read_text()
+        front = body.split("---\n")[1]
+        assert f"name: {name}\n" in front and "disable-model-invocation: true\n" in front
+        assert "~/.devagent/skills/dev/references/standalone.md" in body
+        assert "${CLAUDE_PROJECT_DIR}" in body and "never script it" in body
+        # Same instructions as the Codex skill, plus the Claude Code note.
+        codex = (ROOT / "integrations/standalone/codex" / name / "SKILL.md").read_text()
+        assert all(line in body for line in codex.split("---\n", 2)[2].splitlines())
+        assert not (root / name / "agents").exists()
+    assert standalone(tmp_path, "status").returncode == 0
+    custom = root / "dev-plan/SKILL.md"
+    custom.write_text("custom")
+    assert standalone(tmp_path, "status").returncode == 1
+    assert run(tmp_path, "uninstall", "--agent", "standalone").returncode == 0
+    assert custom.read_text() == "custom" and not (root / "dev").exists()
+
+
+def test_standalone_keeps_claude_server_skill(tmp_path):
+    assert run(tmp_path, "install", "--agent", "claude").returncode == 0
+    server = tmp_path / ".claude/skills/dev"
+    assert (server / "references").is_dir()
+    previous = (server / "SKILL.md").read_bytes()
+    result = standalone(tmp_path, "install")
+    assert result.returncode == 1 and str(server) in result.stdout
+    assert (tmp_path / ".claude/skills/dev-plan/SKILL.md").exists()
+    assert run(tmp_path, "uninstall", "--agent", "standalone").returncode == 0
+    assert (server / "SKILL.md").read_bytes() == previous
+    assert not (tmp_path / ".claude/skills/dev-plan").exists()
+
+
+def test_standalone_skips_claude_config_outside_home(tmp_path):
+    home, config = tmp_path / "home", tmp_path / "claude-config"
+    home.mkdir()
+    result = subprocess.run(
+        [sys.executable, "-c", "import runpy,sys; hub=runpy.run_path(sys.argv[1]);"
+         "sys.exit(int(hub['install'](['standalone'])))", str(SCRIPT)],
+        env=dict(os.environ, HOME=str(home), CLAUDE_CONFIG_DIR=str(config)),
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not config.exists() and (home / ".agents/skills/dev/SKILL.md").exists()

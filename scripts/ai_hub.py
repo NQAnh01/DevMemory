@@ -21,8 +21,9 @@ CLAUDE = Path(os.getenv("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 CODEX = Path(os.getenv("CODEX_HOME") or HOME / ".codex")
 GEMINI = HOME / ".gemini"
 SHARED = HOME / ".agents" / "skills"
+CLAUDE_SKILLS = CLAUDE / "skills"
 AGENTS = {
-    "claude": {"rules_dir": CLAUDE / "rules" / "ai-hub", "skills": [CLAUDE / "skills"]},
+    "claude": {"rules_dir": CLAUDE / "rules" / "ai-hub", "skills": [CLAUDE_SKILLS]},
     "codex": {"rules_file": CODEX / "AGENTS.md", "skills": [SHARED]},
     "antigravity": {
         "rules_file": GEMINI / "GEMINI.md",
@@ -34,6 +35,8 @@ AGENTS = {
 LOCAL = HOME / ".devagent"
 BUNDLE = HUB / "integrations" / "standalone"
 DEFAULT_AGENTS = list(AGENTS)
+# Server-mode $dev skills (with references/) that Standalone must not overwrite.
+SERVER_DEV = (SHARED / "dev", CLAUDE_SKILLS / "dev")
 AGENTS["standalone"] = {"skills": [LOCAL / "skills"]}
 
 
@@ -127,6 +130,11 @@ def items(agent):
                 yield alias, folder / alias.name
         for skill in sorted((BUNDLE / "codex").glob("*/SKILL.md")):
             yield skill.parent, SHARED / skill.parent.name
+        # Claude Code (CLI and VS Code extension) reads skills only from its config dir.
+        # The reinstaller only writes inside HOME, so a config dir elsewhere is skipped.
+        if HOME in CLAUDE_SKILLS.parents:
+            for skill in sorted((BUNDLE / "claude").glob("*/SKILL.md")):
+                yield skill.parent, CLAUDE_SKILLS / skill.parent.name
         yield BUNDLE / "devagent", LOCAL / "bin" / "devagent"
         yield BUNDLE / "run.py", LOCAL / "runtime" / "run.py"
         yield BUNDLE / "hub", LOCAL / "runtime" / "hub"
@@ -142,7 +150,7 @@ def items(agent):
 
 
 def unsafe_skill(target):
-    return target.parent == SHARED and (
+    return target.parent in (SHARED, CLAUDE_SKILLS) and (
         target.parent.resolve() != target.parent or target.is_symlink()
         or any(p.is_symlink() for p in target.rglob("*"))
     )
@@ -163,7 +171,7 @@ def install(agents):
                 manifest[name] = current
                 continue
             # The server and Standalone share the explicit $dev trigger.
-            if target == SHARED / "dev" and (
+            if target in SERVER_DEV and (
                     (target / "references").is_dir() != (source / "references").is_dir()):
                 skipped.append(name)
                 continue
@@ -229,7 +237,7 @@ def uninstall(standalone_only=False):
     for name, known in list(manifest.items()):
         target = Path(name)
         if unsafe_skill(target) or (standalone_only and (
-                name not in managed or (target == SHARED / "dev" and (target / "references").is_dir()))):
+                name not in managed or (target in SERVER_DEV and (target / "references").is_dir()))):
             continue
         del manifest[name]
         if target.exists() and not target.is_symlink() and digest(target) == known:

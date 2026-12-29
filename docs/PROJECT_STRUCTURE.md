@@ -4,7 +4,7 @@ Start with the entry point used by the person reporting the issue. The local wor
 
 ## Standalone request path
 
-1. [Antigravity](../integrations/standalone/dev.md) and [VS Code Codex](../integrations/standalone/codex/dev/SKILL.md) load the [shared Standalone instructions](../skills/dev/references/standalone.md).
+1. [Antigravity](../integrations/standalone/dev.md), [VS Code Codex](../integrations/standalone/codex/dev/SKILL.md) and [Claude Code](../integrations/standalone/claude/dev/SKILL.md) load the [shared Standalone instructions](../skills/dev/references/standalone.md).
 2. [The launcher](../integrations/standalone/devagent) starts the installed Python environment. [run.py](../integrations/standalone/run.py) resolves the project root and dispatches CLI commands.
 3. [Factory](../integrations/standalone/hub/factory.py) validates discovery, approval, tasks, proposals and receipts using the shared [workflow engine](../app/workflow/engine.py). The local path does not require MCP.
 4. Approved candidates use isolated QA. The user reviews evidence before any optional local apply or stage.

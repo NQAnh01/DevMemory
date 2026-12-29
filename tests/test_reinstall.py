@@ -22,6 +22,9 @@ def test_migration_and_rollback(tmp_path):
     rules.write_text("User instructions\n")
     assert run(home, "scripts/ai_hub.py", "install").returncode == 0
     managed = home / ".agents/skills/analyze-task/SKILL.md"
+    claude_legacy = home / ".claude/skills/analyze-task/SKILL.md"
+    claude_dev = home / ".claude/skills/dev"
+    assert claude_legacy.exists() and (claude_dev / "references").is_dir()
     edited = home / ".gemini/config/skills/grilling/SKILL.md"
     edited.write_text("My edits")
     legacy = rules.read_bytes()
@@ -53,11 +56,19 @@ migration.hub.subprocess.run = lambda *a,**kw: None
     )
     assert failure.returncode != 0 and "khôi phục" in failure.stderr
     assert rules.read_bytes() == legacy and managed.exists()
+    assert claude_legacy.exists() and (claude_dev / "references").is_dir()
     assert manifest.read_bytes() == old and venv.read_text() == "previous runtime"
     assert not (home / ".devagent/bin/devagent").exists()
     ok = run(home, "-c", script + "migration.reinstall(False)")
     assert ok.returncode == 0, ok.stderr
     assert not managed.exists() and edited.read_text() == "My edits"
+    # Claude Code gets the Standalone skills in place of the server-mode ones.
+    assert not claude_legacy.exists() and not (claude_dev / "references").exists()
+    assert "disable-model-invocation: true" in (claude_dev / "SKILL.md").read_text()
+    assert (home / ".claude/skills/dev-status/SKILL.md").exists()
+    assert not (home / ".claude/rules/ai-hub").exists() or not list(
+        (home / ".claude/rules/ai-hub").iterdir()
+    )
     assert rules.read_text().strip() == "User instructions"
     assert data.read_bytes() == b"untouched"
     assert (home / ".gemini/config/workflows/dev-settings.md").exists()
@@ -113,3 +124,12 @@ m.reinstall(False,True)
         and profile.read_text().count(".devagent/bin") == 1
     )
     assert (tmp_path / ".devagent/source-path").read_text() == str(ROOT)
+
+
+def test_custom_claude_skill_blocks_reinstall(tmp_path):
+    path = tmp_path / ".claude/skills/dev/SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("my own /dev")
+    result = run(tmp_path, "scripts/reinstall_standalone.py", "--dry-run")
+    assert result.returncode != 0 and str(path.parent) in result.stderr
+    assert path.read_text() == "my own /dev"

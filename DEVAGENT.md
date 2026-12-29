@@ -15,7 +15,7 @@ export PATH="$HOME/.devagent/bin:$PATH"
 devagent --help
 ~~~
 
-The installation is per user. The underlying installer is `python3.12 scripts/ai_hub.py install --agent standalone`. The wrapper does not pull source. Update the DevMemory checkout separately and review incoming changes before reinstalling. Restart VS Code or Antigravity. If a local workflow has been customized, inspect conflicts and backups rather than replacing it blindly.
+The installation is per user. The underlying installer is `python3.12 scripts/ai_hub.py install --agent standalone`. The wrapper does not pull source. Update the DevMemory checkout separately and review incoming changes before reinstalling. Restart VS Code or Antigravity. Claude Code picks up new skills in an open session; run `/reload-skills` or open a new session if `/dev` is missing. If a local workflow has been customized, inspect conflicts and backups rather than replacing it blindly.
 
 Run the following from the application root. Alternatively put `--root /absolute/path` before the subcommand. Keep the root stable across turns.
 
@@ -27,7 +27,7 @@ devagent continue
 devagent budget
 ~~~
 
-Use `$dev` in Codex or `/dev` in Antigravity. The other installed entries cover planning, review, status and settings. The CLI owns run state. A chat summary or a Markdown note cannot grant approval. Only use a new run for a new task. For a previously approved task, inspect its version and next action first.
+Use `$dev` in Codex, `/dev` in Antigravity or `/dev` in Claude Code (CLI or VS Code extension, from `~/.claude/skills`). The other installed entries cover planning, review, status and settings. In Claude Code, run `devagent approve`, `review` and the other confirming commands in your own terminal, because the Bash tool has no terminal to confirm in. The CLI owns run state. A chat summary or a Markdown note cannot grant approval. Only use a new run for a new task. For a previously approved task, inspect its version and next action first.
 
 ## Three phases
 

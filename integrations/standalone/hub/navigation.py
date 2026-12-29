@@ -282,10 +282,6 @@ def resolve(records, links=True):
     return edges,sorted(unresolved)
 
 
-def graph_files(names):
-    return resolve({n:describe(n,names) for n in sorted(names) if n.endswith(EXT)},False)
-
-
 def impact(root, path):
     files=snapshot(root)[1]
     records={p:describe(p,files) for p in sorted(files) if p.endswith(EXT)}

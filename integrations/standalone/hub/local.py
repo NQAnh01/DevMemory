@@ -10,7 +10,7 @@ import subprocess
 
 from app.workflow.engine import require
 from .factory import confirm, package, verify_receipt
-from .snapshot import candidate, digest, snapshot
+from .snapshot import digest, snapshot
 
 READS = {
     "status": ["status", "--porcelain", "--ignore-submodules=all", "--no-renames"],

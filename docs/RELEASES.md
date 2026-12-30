@@ -2,6 +2,16 @@
 
 This file tracks the Standalone workflow on `feature/agents`. The version numbers describe product milestones. They do not imply published package versions, Git tags or deployments. DevMemory Server has a separate lifecycle.
 
+## 3.11.0 — Smaller payloads, delegated coding and token reports (candidate)
+
+- Submit approved regions with `edits` instead of whole files. `devagent build` submits text that Gate 2 already approved and runs QA without a model call. Group unrelated discovery files by folder. Add `--compact status`.
+- Shorten the Standalone guide. It replaces the global keyword workflows during a run.
+- `devagent ui` shows the next step of each task, a command lookup, provider setup and token usage.
+- `devagent draft` lets an assigned free model write exact replacements before approval. Providers can be compatible APIs or signed-in Codex, OpenCode and Antigravity CLIs.
+- `devagent report` measures real Codex and Claude Code usage per task and phase.
+- The offload audit accepts refused or lost free calls. Accepted text still needs its own matching receipt.
+- The rule set stays at 3.10.5, so plans approved under it remain valid. Not yet verified with live external providers or a complete Docker QA run.
+
 ## 3.10.5 — Maintenance rule regression coverage
 
 - Exercise R01–R36, including stale policies and confirmed revalidation. No automatic project writes or provider calls are introduced.

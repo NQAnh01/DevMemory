@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   />
-  <title>DevAgent · Model Hub</title>
+  <title>DevAgent · Hướng dẫn và cài đặt</title>
   <style>
     [hidden] {
       display: none !important;
@@ -183,7 +183,117 @@
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
-      margin-top: 22px;
+      margin-top: 4px;
+    }
+    h3 {
+      font-size: 16px;
+      margin: 0;
+    }
+    :focus-visible {
+      outline: 2px solid #006b5e;
+      outline-offset: 2px;
+    }
+    .cmd {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .cmd span {
+      flex: 0 0 84px;
+      padding-top: 7px;
+      font-size: 13px;
+      color: #576981;
+    }
+    code {
+      font: 13px/1.6 ui-monospace, Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+    .cmd code {
+      flex: 1;
+      min-width: 0;
+      background: #f4f6f9;
+      border-radius: 8px;
+      padding: 7px 11px;
+    }
+    .cmd button {
+      padding: 6px 12px;
+    }
+    .task {
+      border-top: 1px solid #e7ebef;
+      padding: 18px 0;
+    }
+    .task:last-child {
+      padding-bottom: 0;
+    }
+    .task p {
+      margin: 6px 0;
+      color: inherit;
+      max-width: 75ch;
+    }
+    .phase {
+      font-size: 13px;
+      color: #576981;
+    }
+    .phase b {
+      color: #006b5e;
+    }
+    ol.setup {
+      list-style: none;
+      padding: 0;
+      margin: 14px 0 0;
+      counter-reset: s;
+    }
+    .setup li {
+      counter-increment: s;
+      display: grid;
+      grid-template-columns: 30px 1fr auto;
+      gap: 4px 10px;
+      align-items: center;
+      padding: 11px 0;
+      border-top: 1px solid #e7ebef;
+    }
+    .setup li::before {
+      content: counter(s);
+      width: 26px;
+      height: 26px;
+      line-height: 26px;
+      text-align: center;
+      border-radius: 50%;
+      background: #e7ebef;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .setup li.ok::before {
+      content: "✓";
+      background: #daf3eb;
+      color: #006b5e;
+    }
+    .setup small {
+      display: block;
+      max-width: 75ch;
+    }
+    #hint {
+      background: #f4f6f9;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 0 0 12px;
+      color: inherit;
+      font-size: 14px;
+    }
+    #hint:empty {
+      display: none;
+    }
+    #find {
+      width: 100%;
+      margin: 4px 0 6px;
+    }
+    #lookup h3 {
+      margin: 20px 0 0;
+    }
+    .entry {
+      padding: 10px 0;
+      border-bottom: 1px solid #e7ebef;
     }
     nav button {
       background: transparent;
@@ -216,6 +326,20 @@
       .grid {
         display: block;
       }
+      .cmd {
+        flex-wrap: wrap;
+      }
+      .cmd span {
+        flex-basis: 100%;
+        padding: 0;
+      }
+      .setup li {
+        grid-template-columns: 30px 1fr;
+      }
+      .setup li button {
+        grid-column: 2;
+        justify-self: start;
+      }
     }
   </style>
   <header>
@@ -225,23 +349,71 @@
     </div>
   </header>
   <main>
-    <div class="row">
-      <div>
-        <h1>Model Hub</h1>
-        <p>Quản lý model và phân công công việc theo dự án.</p>
-      </div>
-      <button class="main" id="add">＋ Thêm provider</button>
+    <nav>
+      <button class="sel">Bắt đầu</button><button>Provider & model</button
+      ><button>Phân công agent</button><button>Token</button><button>Lịch sử API</button>
+    </nav>
+    <div class="tab">
+      <section>
+        <div class="row">
+          <h2>Việc bạn cần làm tiếp</h2>
+          <label
+            >IDE đang dùng<select id="ide">
+              <option value="$">Codex</option>
+              <option value="/">Antigravity hoặc Claude Code</option>
+            </select></label
+          >
+        </div>
+        <div id="next"></div>
+      </section>
+      <section>
+        <h2>Một task chạy thế nào</h2>
+        <p>
+          Bạn chỉ ra yêu cầu, trả lời câu hỏi và duyệt hai lần. Phần còn lại agent
+          tự làm.
+        </p>
+        <ol class="setup">
+          <li><div>Bạn mở IDE tại thư mục dự án và nêu yêu cầu</div></li>
+          <li><div>Agent đọc code, hỏi những điểm chưa rõ, rồi lập kế hoạch</div></li>
+          <li><div><b>Bạn duyệt kế hoạch</b> trong terminal</div></li>
+          <li><div>Agent viết code và chạy test trong môi trường tách riêng</div></li>
+          <li>
+            <div><b>Bạn duyệt kết quả</b>, ghi code vào dự án, rồi tự commit</div>
+          </li>
+        </ol>
+      </section>
+      <section>
+        <h2>Tra lệnh</h2>
+        <p id="filled"></p>
+        <input
+          id="find"
+          type="search"
+          aria-label="Tìm lệnh"
+          placeholder="Tìm: duyệt, tiếp tục, test, drift…"
+        />
+        <div id="lookup"></div>
+      </section>
     </div>
+    <div class="tab" hidden>
+    <section>
+      <div class="row">
+        <h2>Thêm provider</h2>
+        <button class="main" id="add">＋ Thêm provider</button>
+      </div>
+      <p>
+        Dùng /dev với Codex hoặc Antigravity thì không cần bước nào ở đây. Chỉ
+        thêm provider khi bạn muốn giao một phần việc cho model khác. Khi đó
+        đoạn code liên quan sẽ được gửi tới provider, nên hãy chắc dự án cho phép.
+      </p>
+      <label id="focusRow">Model đang thiết lập<select id="focus"></select></label>
+      <ol class="setup" id="setup"></ol>
+    </section>
     <div class="row">
       <article>Model đã lưu<b id="count"></b></article>
       <article>Model miễn phí<b id="freeCount"></b></article>
       <article>Chi phí hôm nay · UTC<b id="spent"></b></article>
       <article>Chế độ dự án<b id="mode"></b></article>
     </div>
-    <nav>
-      <button class="sel">Provider & model</button
-      ><button>Phân công agent</button><button>Lịch sử API</button>
-    </nav>
     <section>
       <h2>Danh sách model</h2>
       <p>
@@ -249,17 +421,20 @@
       </p>
       <div id="models"></div>
     </section>
-    <section hidden>
+    </div>
+    <div class="tab" hidden>
+    <section>
       <h2>Quyền gọi API của dự án</h2>
       <p>
-        Chỉ chọn model được phép nhận nội dung dự án. Mức 0 USD chặn các model
-        trả phí, kể cả Jev. Để trống để giao cho IDE. Chỉ các agent code có hai
-        lựa chọn. Các vai trò khác luôn dùng model cố định.
+        Chỉ chọn model được phép nhận nội dung dự án. Mức 0 USD chặn mọi model
+        từ xa, kể cả model miễn phí, và chỉ cho gọi model chạy tại 127.0.0.1.
+        Để trống để giao cho IDE. Chỉ các agent code có hai lựa chọn. Các vai
+        trò khác luôn dùng model cố định.
       </p>
       <div class="row">
         <label><input id="enabled" type="checkbox" /> Bật Hybrid</label
         ><label
-          >Ngân sách USD/ngày · 0 chỉ dùng miễn phí<input
+          >Ngân sách USD/ngày · 0 chỉ cho model trên máy này<input
             id="daily"
             type="number"
             step="0.001"
@@ -281,7 +456,20 @@
       <div id="routes"></div>
       <br /><button id="apply" class="main">Lưu phân công</button>
     </section>
-    <section hidden>
+    </div>
+    <div class="tab" hidden>
+    <section>
+      <div class="row">
+        <h2>Token đã dùng</h2>
+        <button id="measure">Đo lại</button>
+      </div>
+      <p id="meterNote"></p>
+      <div id="meter"></div>
+      <p id="outside"></p>
+    </section>
+    </div>
+    <div class="tab" hidden>
+    <section>
       <div class="row">
         <h2>100 lượt gần nhất</h2>
         <button id="refresh">Làm mới</button>
@@ -292,6 +480,7 @@
       </p>
       <div id="calls"></div>
     </section>
+    </div>
   </main>
   <dialog id="editor">
     <form id="form">
@@ -305,15 +494,9 @@
       </p>
       <label
         >Mẫu kết nối<select id="preset">
-          <option>Tùy chỉnh</option>
-          <option>FPT AI Factory</option>
-          <option>OpenCode Zen</option>
-          <option>OpenRouter</option>
-          <option>Ollama</option>
-          <option>OpenAI</option>
-          <option>TypeSafe Jev</option>
         </select></label
       >
+      <div id="hint"></div>
       <label>Tên provider<input name="name" required maxlength="48" /></label>
       <label
         >Base URL<input
@@ -324,6 +507,7 @@
       /></label>
       <label>Model ID<input name="model" required list="catalog" /></label
       ><datalist id="catalog"></datalist>
+      <div id="keys">
       <label
         >API key · lưu vào kho khóa hệ điều hành<input
           name="secret"
@@ -336,6 +520,7 @@
           name="env"
           placeholder="DEVAGENT_FPT_KEY"
       /></label>
+      </div>
       <div class="grid">
         <label
           >Requests/phút<input
@@ -345,15 +530,16 @@
             value="5"
             required /></label
         ><label
-          >Giới hạn output<input
+          >Giới hạn output (token)<input
             name="limit"
             type="number"
             min="64"
             max="32768"
-            value="2048"
+            value="8192"
             required
         /></label>
       </div>
+      <p><small>Tính cả phần model suy luận. Nếu câu trả lời bị cắt giữa chừng thì tăng số này, tối đa 32768.</small></p>
       <label
         ><input name="free" type="checkbox" /> Tôi xác nhận model này miễn
         phí</label
@@ -393,6 +579,34 @@
       $("toast").textContent = s;
       timer = setTimeout(() => ($("toast").textContent = ""), 6000);
     }
+    // Backend messages are short and English. Say what to do instead.
+    function explain(m) {
+      if (!m) return "Link đã hết hạn. Chạy lại devagent ui và mở link mới.";
+      const known = [
+        ["Zero budget", "Ngân sách đang là 0 nên mọi API từ xa bị chặn, kể cả model miễn phí. Làm bước 2 ở tab Provider & model."],
+        ["Missing API credential", "Không tìm thấy khóa. Nếu dùng biến môi trường, hãy đặt biến trong terminal rồi chạy lại devagent ui."],
+        ["OS keyring unavailable", "Máy này không có kho khóa. Hãy để trống ô API key và dùng biến môi trường DEVAGENT_…"],
+        ["CLI not installed", "Chưa cài app này, hoặc terminal chạy devagent ui không tìm thấy nó."],
+        ["CLI sign-in needs", "App đã đăng nhập không cần khóa. Đánh dấu miễn phí sau khi bạn chắc tài khoản không tự tính thêm tiền."],
+        ["Enter the CLI", "App này không trả danh sách qua đây. Nhập tên model bằng tay."],
+        ["HTTP 502", "App đã chạy nhưng báo lỗi. Thử chạy app đó trực tiếp trong terminal."],
+        ["Check pricing", "Nhập giá cho model trả phí, hoặc đánh dấu miễn phí nếu bạn đã kiểm tra giá."],
+        ["Invalid settings", "Kiểm tra lại tên, Model ID và tên biến. Biến môi trường phải bắt đầu bằng DEVAGENT_"],
+        ["HTTPS required", "Địa chỉ từ xa phải dùng https://"],
+        ["Re-enter key", "Bạn đã đổi Base URL. Nhập lại API key."],
+        ["Remove assignments", "Model đang được phân công. Gỡ ở tab Phân công agent trên mọi dự án rồi xóa."],
+        ["Daily budget", "Lượt gọi này có thể vượt ngân sách ngày."],
+        ["Local RPM", "Vừa vượt số request mỗi phút đã đặt. Đợi một phút."],
+        ["cooling down", "Provider vừa báo hết lượt. Thử lại sau."],
+        ["HTTP 401", "Provider từ chối đăng nhập. Kiểm tra API key, hoặc đăng nhập lại trong app."],
+        ["HTTP 402", "Tài khoản provider hết tiền."],
+        ["HTTP 404", "Sai Base URL hoặc Model ID."],
+        ["HTTP 429", "Provider báo hết lượt miễn phí hoặc gọi quá nhanh."],
+        ["Network or", "Không kết nối được. Kiểm tra Base URL và mạng."],
+        ["discovery failed", "Provider không trả danh sách. Nhập Model ID bằng tay."],
+      ];
+      return known.find(([k]) => m.includes(k))?.[1] || m;
+    }
     async function api(op, data = {}) {
       const r = await fetch("/" + op, {
         method: "POST",
@@ -400,8 +614,8 @@
         body: JSON.stringify(data),
       });
       const x = await r.json();
-      if (!r.ok) throw Error(x.error || "Mở lại link từ terminal");
-      if (op != "discover") {
+      if (!r.ok) throw Error(explain(x.error));
+      if (op != "discover" && op != "report") {
         state = x;
         render();
       }
@@ -439,6 +653,7 @@
       f = (n) => form.elements.namedItem(n);
     function edit(id = "", ids = []) {
       form.reset();
+      $("hint").textContent = "";
       current = id;
       $("err").textContent = "";
       $("catalog").replaceChildren(...ids.map((i) => new Option(i, i)));
@@ -448,7 +663,7 @@
             if (k == "free") f(k).checked = v;
             else f(k).value = v;
           }
-      $("prices").hidden = f("free").checked;
+      fields();
       $("editor").showModal();
       if (ids.length) {
         f("model").focus();
@@ -462,25 +677,39 @@
     f("secret").oninput = () => {
       if (f("secret").value) f("env").value = "";
     };
-    f("free").onchange = () => ($("prices").hidden = f("free").checked);
+    f("free").onchange = () => fields();
+    // Checked against provider pages on 30 Dec 2026. Free offers change often.
+    const presets = [
+      { label: "Tùy chỉnh" },
+      { label: "NVIDIA", base: "https://integrate.api.nvidia.com/v1", hint: "Tạo khóa tại build.nvidia.com, mục API Keys. Chỉ dùng model có trang ghi Free Endpoint: Available, chép ID từ đoạn code mẫu. Nhiều model ghi lại nội dung gửi lên để cải thiện dịch vụ, nên không gửi code công ty." },
+      { label: "FPT AI Factory", base: "https://token-api.fpt.ai/v1", model: "Qwen4-35B-A3B", hint: "Dịch vụ tính tiền theo token, có tặng token cho tài khoản mới. Chỉ đánh dấu miễn phí khi tài khoản còn token tặng. DevAgent không biết lúc nào phần tặng hết, hãy theo dõi trong trang FPT." },
+      { label: "OpenCode · app đã đăng nhập", base: "cli:opencode", hint: "Model free của OpenCode chỉ dùng được qua app OpenCode, không gọi thẳng bằng API key. Cài opencode, đăng nhập, rồi nhập tên dạng opencode/deepseek-v4.1-flash-free. Xem tên bằng lệnh opencode models." },
+      { label: "Google Antigravity · app đã đăng nhập", base: "cli:antigravity", hint: "Dùng cho tài khoản Google thường. Gemini CLI đã ngừng phục vụ tài khoản cá nhân từ 18/06/2026. Cài agy, đăng nhập, rồi lấy tên model bằng lệnh agy models." },
+      { label: "Codex · app đã đăng nhập", base: "cli:codex", hint: "Dùng chung quota với Codex bạn đang chạy. Chỉ có ích khi bạn lập kế hoạch bằng Antigravity và muốn Codex viết code." },
+      { label: "Gemini API", base: "https://generativelanguage.googleapis.com/v1beta/openai", hint: "Tạo khóa tại aistudio.google.com. Có gói free giới hạn lượt gọi. Xem điều khoản dữ liệu của gói free trước khi gửi code công ty." },
+      { label: "OpenRouter", base: "https://openrouter.ai/api/v1", hint: "Tạo khóa tại openrouter.ai/keys. Chọn Model ID kết thúc bằng :free để không tốn tiền. Tài khoản chưa nạp có khoảng 50 lượt mỗi ngày, 20 lượt mỗi phút." },
+      { label: "Ollama", base: "http://127.0.0.1:11434/v1", free: true, hint: "Chạy trên máy bạn, không cần khóa và không cần ngân sách. Cài Ollama, chạy ollama pull TÊN_MODEL, rồi nhập đúng tên đó. Giữ địa chỉ 127.0.0.1, không đổi thành localhost." },
+      { label: "OpenCode Zen · API trả phí", base: "https://opencode.ai/inference/openai/v1", hint: "Tính tiền theo token. Task /dev không gửi việc cho model trả phí. Muốn dùng model free thì chọn mục OpenCode · app đã đăng nhập." },
+      { label: "OpenAI", base: "https://api.openai.com/v1", hint: "API của OpenAI tính tiền riêng, không dùng chung gói ChatGPT hay Codex. Task /dev không gửi việc cho model trả phí." },
+      { label: "TypeSafe Jev", base: "https://api.typesafe.ai/v1", model: "jev-latest", env: "TYPESAFE_API_KEY", hint: "Jev chỉ chọn model dễ hoặc khó, không viết code. Đa số trường hợp không cần." },
+    ];
+    $("preset").append(...presets.map((x, i) => new Option(x.label, i)));
+    const signedIn = (base) => base.startsWith("cli:");
+    function fields() {
+      $("prices").hidden = f("free").checked || signedIn(f("base").value);
+      $("keys").hidden = signedIn(f("base").value);
+    }
+    f("base").oninput = fields;
     $("preset").onchange = (e) => {
-      const i = e.target.selectedIndex;
-      f("name").value = i ? e.target.value : "";
-      f("base").value = [
-        "",
-        "https://token-api.fpt.ai/v1",
-        "https://opencode.ai/zen/v1",
-        "https://openrouter.ai/api/v1",
-        "http://127.0.0.1:11434/v1",
-        "https://api.openai.com/v1",
-        "https://api.typesafe.ai/v1",
-      ][i];
-      f("model").value =
-        i === 1 ? "Qwen4-35B-A3B" : i === 6 ? "jev-latest" : "";
+      const x = presets[e.target.value];
+      f("name").value = e.target.value > 0 ? x.label.split(" · ")[0] : "";
+      f("base").value = x.base || "";
+      f("model").value = x.model || "";
+      f("env").value = x.env || "";
       f("secret").value = "";
-      f("env").value = i === 6 ? "TYPESAFE_API_KEY" : "";
-      f("free").checked = false;
-      $("prices").hidden = false;
+      f("free").checked = !!x.free;
+      $("hint").textContent = x.hint || "";
+      fields();
     };
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -491,14 +720,281 @@
       for (const k of ["input", "output", "rpm", "limit"]) m[k] = Number(m[k]);
       if (m.free) m.input = m.output = 0;
       try {
+        const before = new Set(Object.keys(state.models));
         await api("save", { id: current, model: m, secret });
+        focus = Object.keys(state.models).find((k) => !before.has(k)) || current;
+        renderSetup();
         $("editor").close();
-        note("Đã lưu model");
+        note("Đã lưu model. Làm tiếp các bước còn lại ở đầu trang.");
       } catch (e) {
         $("err").textContent = e.message;
       }
     };
+    async function probe(id, m) {
+      if (m.free || confirm("Test có thể phát sinh phí. Tiếp tục?")) {
+        note("Đang gọi API…");
+        await api("probe", { id });
+        note("Kết nối thành công");
+      }
+    }
+    const local = (m) => /^https?:\/\/(127\.0\.0\.1|\[::1\])(:|\/|$)/.test(m.base),
+      decides = (m) => m.base === "https://api.typesafe.ai/v1";
+    let focus = "";
+    function checks(id, m) {
+      const p = state.policy;
+      return {
+        budget: local(m) && m.free ? true : p.daily > 0,
+        test: !!m.probe,
+        route: p.enabled && (decides(m) ? p.jev === id : Object.values(p.routes).some((r) => r.includes(id))),
+      };
+    }
+    function ready(id, m) {
+      if (!m.free && !decides(m)) return "Trả phí · /dev không dùng";
+      const c = checks(id, m);
+      return !c.budget ? "Cần cho phép gọi" : !c.test ? "Cần test" : !c.route ? "Chưa phân công" : "Sẵn sàng";
+    }
+    function tab(i) {
+      document.querySelectorAll(".tab").forEach((s, j) => (s.hidden = i !== j));
+      document.querySelectorAll("nav button").forEach((c, j) => c.classList.toggle("sel", i === j));
+      if (i === 3) measure();
+    }
+    function renderSetup() {
+      const ids = Object.keys(state.models);
+      if (!ids.includes(focus)) focus = ids.at(-1) || "";
+      const m = state.models[focus],
+        c = m ? checks(focus, m) : {};
+      $("focusRow").hidden = ids.length < 2;
+      $("focus").replaceChildren(...ids.map((k) => new Option(state.models[k].name + " · " + state.models[k].model, k)));
+      $("focus").value = focus;
+      const step = (ok, title, detail, action) => {
+        const li = document.createElement("li"),
+          box = document.createElement("div"),
+          more = document.createElement("small");
+        li.className = ok ? "ok" : "";
+        more.textContent = detail;
+        box.append(title, more);
+        li.append(box);
+        if (!ok && action) li.append(action);
+        return li;
+      };
+      const assign = (label, slot) => btn(label, async () => {
+        if (!confirm("Cho phép " + m.name + " nhận code của dự án " + state.folder + "?")) return;
+        const routes = structuredClone(state.policy.routes);
+        for (const r of state.coders) {
+          routes[r] = routes[r] || ["", ""];
+          routes[r][slot] = focus;
+        }
+        await api("policy", { ...state.policy, enabled: true, routes });
+      });
+      const pair = (...items) => {
+        const d = document.createElement("div");
+        d.append(...items.flatMap((x) => [x, " "]));
+        return d;
+      };
+      const remote = !m || !local(m);
+      $("setup").replaceChildren(
+        step(!!m, "Lưu model", m ? m.name + " · " + m.model : "Bấm Thêm provider, chọn mẫu kết nối, làm theo ghi chú trong khung."),
+        step(c.budget, "Cho phép gọi API",
+          m && local(m) && m.free
+            ? "Model chạy trên máy này nên không cần ngân sách."
+            : remote
+              ? "Ngân sách 0 chặn mọi model từ xa, kể cả model miễn phí. Mức này là trần do DevAgent tự tính, không khóa được hóa đơn của provider."
+              : "Model trả phí cần ngân sách lớn hơn 0.",
+          m && btn("Đặt trần 0,01 USD/ngày", async () => {
+            if (confirm("Cho phép dự án này gọi API từ xa với trần 0,01 USD mỗi ngày?"))
+              await api("policy", { ...state.policy, daily: 0.01 });
+          })),
+        step(c.test, "Test kết nối", c.test ? "Đã kết nối: " + m.probe : "Gửi một câu thử ngắn, không gửi code.",
+          m && btn("Test", () => probe(focus, m))),
+        step(c.route, "Phân công việc", m && !m.free && !decides(m)
+            ? "Task /dev chỉ gửi việc cho model đánh dấu miễn phí, nên model này không dùng được trong flow."
+            : "Code dễ: một task độc lập, rủi ro thấp. Code khó: task có phụ thuộc hoặc rủi ro cao hơn, và là dự phòng khi model dễ lỗi.",
+          m && m.free && !decides(m)
+            ? pair(assign("Code dễ", 0), assign("Code khó", 1))
+            : m && decides(m) && btn("Mở phân công", () => tab(2))),
+        step(false, "Giao việc trong IDE", "Model mạnh lập kế hoạch, model này viết code, bạn duyệt đúng đoạn code đó. Agent sẽ đưa lệnh draft để bạn chạy trong terminal."),
+      );
+      $("setup").lastChild.append(command("Gõ trong IDE", ide + "dev sửa lỗi đặt trùng tồn kho, giao phần viết code cho model đã cấu hình"));
+      $("setup").lastChild.lastChild.style.gridColumn = "2 / -1";
+    }
+    $("focus").onchange = (e) => { focus = e.target.value; renderSetup(); };
+
+    // Guide. Shows commands only, approvals stay in the terminal.
+    function command(where, text) {
+      const row = document.createElement("div"),
+        label = document.createElement("span"),
+        code = document.createElement("code");
+      row.className = "cmd";
+      label.textContent = where;
+      code.textContent = text;
+      const copy = btn("Chép", async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          copy.textContent = "Đã chép";
+          setTimeout(() => (copy.textContent = "Chép"), 1500);
+        } catch {
+          getSelection().selectAllChildren(code);
+          note("Trình duyệt chặn chép. Dòng lệnh đã được bôi đen, nhấn Ctrl+C.");
+        }
+      });
+      row.append(label, code, copy);
+      return row;
+    }
+    let ide = "$";
+    try { ide = localStorage.ide || "$"; } catch {}
+    $("ide").value = ide;
+    $("ide").onchange = (e) => {
+      ide = e.target.value;
+      renderSetup();
+      try { localStorage.ide = ide; } catch {}
+      renderGuide();
+    };
+    const lookup = [
+      ["Gõ trong IDE", [
+        ["Sửa lỗi hoặc thêm chức năng", "@dev sửa lỗi đặt trùng tồn kho khi duyệt đơn", "Nêu kết quả mong muốn và tên màn hình hoặc hàm nếu biết. Agent đỡ phải dò."],
+        ["Tiếp tục task đang dở", "@dev tiếp tục task ID"],
+        ["Chỉ phân tích, chưa sửa", "@dev-plan phân tích ảnh hưởng khi đổi quy tắc duyệt đơn"],
+        ["Review thay đổi hiện tại", "@dev-review thay đổi hiện tại"],
+        ["Giao phần viết code cho model rẻ", "@dev thêm bộ lọc kho, giao phần viết code cho model đã cấu hình", "Cần thiết lập ở tab Provider & model trước."],
+        ["Hỏi tiến độ", "@dev-status"],
+      ]],
+      ["Chạy trong terminal", [
+        ["Xem các task đang mở", "tasks"],
+        ["Duyệt kế hoạch", "approve ID VERSION", "Terminal in nội dung rồi yêu cầu gõ lại dòng xác nhận."],
+        ["Duyệt kết quả", "review ID VERSION TASK accept", "Đổi accept thành reject để từ chối."],
+        ["Cho model rẻ viết code vào kế hoạch", "draft ID --file /tmp/plan.json", "Agent cho bạn đường dẫn file. Bạn xem nội dung gửi đi rồi xác nhận."],
+        ["Nộp code đã duyệt và chạy test", "build ID", "Không gọi model nào."],
+        ["Cho agent sửa lại sau khi test lỗi", "repair ID VERSION TASK"],
+        ["Ghi code đã duyệt vào dự án", "local apply ID VERSION", "Không commit. Bạn xem lại và tự commit."],
+        ["Chạy lại test của task cũ", "test ID"],
+        ["Theo dõi tiến độ trực tiếp", "dashboard ID --watch"],
+        ["Xem token và quota đã dùng cho task", "report ID"],
+        ["Xem lỗi từng gặp ở một file", "memory --path app/Order.php"],
+      ]],
+      ["Khi gặp lỗi", [
+        ["Không rõ vì sao bị chặn", "check ID"],
+        ["Baseline drift, chưa nộp code", "refresh ID VERSION", "Có file trong dự án đã đổi. Sau lệnh này agent phải lập lại kế hoạch."],
+        ["Baseline drift, đã nộp code", "@dev task ID báo baseline drift, kiểm tra file đã đổi và mở lại phần bị ảnh hưởng"],
+        ["Stale version", "tasks", "Task đã sang version mới. Lấy số mới rồi chạy lại lệnh cũ."],
+        ["Agent mất quyền giữ task", "release ID VERSION TASK", "Chỉ dùng khi chắc không còn agent nào đang chạy."],
+        ["Không duyệt được vì thiếu Docker image", "qa-check ID", "Lệnh liệt kê đúng phần còn thiếu."],
+        ["Zero budget khi test provider", null, "Mở tab Provider & model, làm bước 2."],
+      ]],
+    ];
+    const plain = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
+    function renderLookup() {
+      const it = state.guide?.items[0],
+        q = plain($("find").value).split(/\s+/).filter(Boolean);
+      $("filled").textContent = it
+        ? "Lệnh đã điền sẵn theo task gần nhất: " + it.title
+        : "Thay ID, VERSION và TASK bằng giá trị của task. Khi có task mở, trang này tự điền.";
+      const fill = (t) => !it ? t : t.replace(/\bID\b/, it.id).replace(/\bVERSION\b/, it.version).replace(/\bTASK\b/, it.task || "TASK");
+      const blocks = [];
+      for (const [group, rows] of lookup) {
+        const hit = rows.filter((r) => q.every((w) => plain(group + " " + r.join(" ")).includes(w)));
+        if (!hit.length) continue;
+        const h = document.createElement("h3");
+        h.textContent = group;
+        blocks.push(h);
+        for (const [title, cmd, tip] of hit) {
+          const e = document.createElement("div");
+          e.className = "entry";
+          e.append(title);
+          if (tip) {
+            const small = document.createElement("small");
+            small.textContent = " " + tip;
+            e.append(small);
+          }
+          if (cmd) e.append(cmd[0] === "@" ? command("IDE", ide + fill(cmd.slice(1))) : command("Terminal", (state.guide?.cli || "devagent") + " " + fill(cmd)));
+          blocks.push(e);
+        }
+      }
+      $("lookup").replaceChildren(...(blocks.length ? blocks : ["Không thấy lệnh phù hợp. Thử từ ngắn hơn."]));
+    }
+    const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
+    async function measure() {
+      $("meterNote").textContent = "Đang đọc số liệu của Codex và Claude Code…";
+      const r = await api("report");
+      $("meterNote").textContent = r.note + " Quota là của cả tài khoản, gồm cả việc khác làm cùng lúc.";
+      $("meter").replaceChildren();
+      for (const t of r.tasks) {
+        const d = document.createElement("div"),
+          h = document.createElement("h3"),
+          p = document.createElement("p"),
+          box = document.createElement("div");
+        d.className = "task";
+        h.textContent = t.title;
+        const facts = [];
+        if (t.total) facts.push(short(t.total) + " token trong " + t.turns + " lượt chat");
+        else facts.push("Chưa tìm thấy phiên Codex hoặc Claude Code nào làm task này.");
+        for (const q of t.quota)
+          facts.push("Quota " + (q.window_minutes === 10080 ? "tuần" : q.window_minutes / 60 + " giờ") + ": " + q.before + "% → " + q.after + "%" + (q.reset ? " (đã reset giữa chừng)" : ""));
+        for (const m of t.models) facts.push("Giao cho " + m.model + ": " + short(m.input + m.output) + " token, " + m.calls + " lần gọi");
+        if (t.archived) facts.push("Số đã lưu, phiên gốc không còn đủ");
+        p.textContent = facts.join(" · ");
+        box.id = "m" + t.id;
+        d.append(h, p, box);
+        $("meter").append(d);
+        if (t.total)
+          table(box.id, ["Giai đoạn", "Input mới", "Input cache", "Output", "Lần gọi"],
+            Object.entries(t.phases).map(([name, b]) => [name, short(b.new_input), short(b.cached_input), short(b.output), b.calls]));
+      }
+      if (!r.tasks.length) $("meter").append("Chưa có task nào trong " + r.days + " ngày qua.");
+      const o = r.outside;
+      $("outside").textContent = o.turns
+        ? "Làm trực tiếp, không qua /dev, trong cùng dự án: " + o.turns + " lượt chat, trung bình " + short(Math.round(o.total / o.turns)) + " token mỗi lượt."
+        : "";
+    }
+    $("measure").onclick = measure;
+    $("find").oninput = renderLookup;
+    function renderGuide() {
+      const g = state.guide || { items: [], phases: [] };
+      $("next").replaceChildren(...g.items.map((t) => {
+        const d = document.createElement("div"),
+          h = document.createElement("h3"),
+          ph = document.createElement("div"),
+          p = document.createElement("p");
+        d.className = "task";
+        h.textContent = t.title;
+        ph.className = "phase";
+        g.phases.forEach((name, i) => {
+          const e = document.createElement(i === t.phase ? "b" : "span");
+          e.textContent = (i < t.phase ? "✓ " : "") + name;
+          ph.append(e, i < 2 ? "  →  " : "");
+        });
+        p.textContent = t.what;
+        d.append(h, ph, p);
+        if (t.peers.length) {
+          const s = document.createElement("small");
+          s.textContent = "Task ghép với dự án " + t.peers.join(", ") + ". Bên đó cũng cần duyệt riêng.";
+          d.append(s);
+        }
+        if (t.read) {
+          p.textContent += " Đọc trước: " + t.read.join(", ") + ".";
+          d.append(command("Thư mục", t.reports));
+        }
+        if (t.run) d.append(command("Terminal", t.run));
+        if (t.say) d.append(command(t.run ? "Rồi gõ IDE" : "Gõ trong IDE", ide + t.say));
+        return d;
+      }));
+      if (!g.items.length) {
+        const p = document.createElement("p");
+        p.textContent = "Chưa có task nào cần bạn xử lý. Mở IDE tại thư mục dự án và nêu yêu cầu, ví dụ:";
+        $("next").append(p, command("Gõ trong IDE", ide + "dev sửa lỗi đặt trùng tồn kho khi duyệt đơn"));
+      }
+      renderLookup();
+    }
+    // Refresh tasks when returning from the terminal, without touching unsaved assignments.
+    window.onfocus = async () => {
+      if (document.querySelector(".tab").hidden || !state) return;
+      const r = await fetch("/state", { method: "POST", headers: { "X-Hub": token, "Content-Type": "application/json" }, body: "{}" });
+      if (!r.ok) throw Error(explain());
+      state.guide = (await r.json()).guide;
+      renderGuide();
+    };
     function render() {
+      renderGuide();
+      renderSetup();
       const { models, policy, roles, calls } = state,
         entries = Object.entries(models);
       const isJev = (m) => m.base === "https://api.typesafe.ai/v1";
@@ -515,18 +1011,12 @@
       $("daily").value = policy.daily;
       table(
         "models",
-        ["Provider", "Model", "Giá", "Kiểm tra", "Quota API còn lại", "Thao tác"],
+        ["Provider", "Model", "Giá", "Trạng thái", "Quota API còn lại", "Thao tác"],
         entries.map(([id, m]) => {
           const actions = document.createElement("div");
           actions.append(
-            btn("Test", async () => {
-              if (m.free || confirm("Test có thể phát sinh phí. Tiếp tục?")) {
-                note("Đang gọi API…");
-                await api("probe", { id });
-                note("Kết nối thành công");
-              }
-            }),
-            isJev(m)
+            btn("Test", () => probe(id, m)),
+            isJev(m) || signedIn(m.base)
               ? ""
               : btn("Tìm model", async () =>
                   edit(id, (await api("discover", { id })).ids),
@@ -541,7 +1031,7 @@
             m.name,
             m.model,
             m.free ? "Free" : "Paid",
-            m.until > Date.now() / 1000 ? "Chờ quota" : m.probe,
+            m.until > Date.now() / 1000 ? "Chờ quota" : ready(id, m),
             m.quota && (m.quota.requests != null || m.quota.tokens != null)
               ? (m.quota.requests ?? "?")+" req · "+(m.quota.tokens ?? "?")+" tok · "+new Date(m.quota.measured*1000).toLocaleString()
               : "Chưa có dữ liệu",
@@ -613,17 +1103,7 @@
       note("Đã lưu phân công");
     };
     $("refresh").onclick = () => api("state");
-    document.querySelectorAll("nav button").forEach(
-      (b, i) =>
-        (b.onclick = () => {
-          document
-            .querySelectorAll("section")
-            .forEach((s, j) => (s.hidden = i !== j));
-          document
-            .querySelectorAll("nav button")
-            .forEach((c, j) => c.classList.toggle("sel", i === j));
-        }),
-    );
+    document.querySelectorAll("nav button").forEach((b, i) => (b.onclick = () => tab(i)));
     api("state");
   </script>
 </html>

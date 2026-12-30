@@ -3,10 +3,11 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import guide, metering
 from .gateway import discover, invoke
 
 
-def server(hub, folder, port):
+def server(hub, folder, port, engine=None):
     token = secrets.token_urlsafe(32)
 
     class UI(BaseHTTPRequestHandler):
@@ -52,6 +53,10 @@ def server(hub, folder, port):
                 op = self.path.strip("/")
                 if op == "discover":
                     return self.respond(dict(ids=discover(hub, d["id"])))
+                if op == "report":
+                    if not engine:
+                        return self.respond({}, 404)
+                    return self.respond(metering.collect(engine, hub.project))
                 if op == "probe":
                     mid = d["id"]
                     invoke(
@@ -64,6 +69,8 @@ def server(hub, folder, port):
                 elif op != "state":
                     hub.change(op, d)
                 result = dict(**hub.state(), folder=folder.name)
+                if engine:
+                    result["guide"] = guide.tasks(engine, hub.project)
             except ValueError as exc:
                 return self.respond(dict(error=str(exc)[:160]), 400)
             except Exception:
@@ -77,8 +84,8 @@ def server(hub, folder, port):
     return http, f"http://{host}/#{token}"
 
 
-def serve(hub, folder, port):
-    http, url = server(hub, folder, port)
+def serve(hub, folder, port, engine=None):
+    http, url = server(hub, folder, port, engine)
     with http:
-        print("DevAgent Model Hub — Ctrl+C to close\n" + url, flush=True)
+        print("DevAgent: hướng dẫn, task và provider. Mở link này trong trình duyệt, Ctrl+C để đóng.\n" + url, flush=True)
         http.serve_forever()

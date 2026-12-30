@@ -14,6 +14,8 @@ from app.safety import clean
 from app.workflow.engine import require
 
 TYPESAFE = "https://api.typesafe.ai/v1"
+# Official CLIs using their own existing sign-in. DevAgent never reads those credentials.
+CLIS = {"cli:codex": "codex", "cli:antigravity": "antigravity", "cli:opencode": "opencode"}
 ROLES = [
     "explorer",
     "analyst",
@@ -67,6 +69,9 @@ def parse(schema, body):
 
 
 def validate(m):
+    if m.base in CLIS:
+        require(m.free and not m.env and not (m.input or m.output), "CLI sign-in needs no key and must be confirmed free")
+        return
     u = urlsplit(m.base)
     require(
         u.hostname
@@ -261,6 +266,7 @@ class Hub:
             m.base = m.base.rstrip("/")
             validate(m)
             secret = data.get("secret", "")
+            require(not secret or m.base not in CLIS, "CLI sign-in needs no key and must be confirmed free")
             require(
                 isinstance(secret, str)
                 and not (secret and m.env)

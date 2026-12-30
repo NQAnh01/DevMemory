@@ -30,6 +30,7 @@ def menu(engine, project, folder, branch):
         lines.append(f"{i:02}  /{key:<15} {label}")
     lines.append("06  devagent doctor  · Chẩn đoán")
     lines.append("07  devagent inspect · Kiểm tra skill và rule")
+    lines.append("08  devagent ui      · Hướng dẫn, provider và token")
     lines.append("\nGợi ý")
     for r in pending[:3]:
         action = "dev resume" if r["state"]=="paused" else "dev-status"
@@ -48,7 +49,8 @@ def interactive(engine,project,folder,root):
     import termios
     import tty
     from . import brief, terminal
-    entries = ["Tạo task", "Phân tích", "Review", "Xem phiên", "Cài đặt", "Chẩn đoán", "Kiểm tra skill và rule"]
+    entries = ["Tạo task", "Phân tích", "Review", "Xem phiên", "Cài đặt", "Chẩn đoán", "Kiểm tra skill và rule",
+               "Hướng dẫn, provider và token trên web"]
     index = 0
     while True:
         print("DevAgent Standalone ·", "".join(c if c.isprintable() else "?" for c in folder.name))
@@ -58,7 +60,7 @@ def interactive(engine,project,folder,root):
         old = termios.tcgetattr(fd)
         try:
             tty.setcbreak(fd,termios.TCSANOW)
-            print("↑ ↓ Enter · 1-7 · Esc/q thoát",flush=True)
+            print("↑ ↓ Enter · 1-8 · Esc/q thoát",flush=True)
             key = os.read(fd,1)
             while key in (b"\x1b",b"\x1b[") and select.select([fd],[],[],0.15)[0]:
                 key += os.read(fd,1)
@@ -69,7 +71,7 @@ def interactive(engine,project,folder,root):
         if key in (b"\x1b[A", b"\x1b[B"):
             index = (index+(1 if key.endswith(b"B") else -1))%len(entries)
             continue
-        if key in (b"1",b"2",b"3",b"4",b"5",b"6",b"7"):
+        if key in (b"1",b"2",b"3",b"4",b"5",b"6",b"7",b"8"):
             index = int(key)-1
         elif key not in (b"\n",b"\r"):
             continue
@@ -79,6 +81,10 @@ def interactive(engine,project,folder,root):
             continue
         if index==4:
             return terminal.settings(root,project,folder)
+        if index==7:
+            from .core import Hub
+            from .web import serve
+            return serve(Hub(root,project),folder,0,engine)
         rows = brief.active(engine,project)
         for row in rows:
             print(row["id"], "".join(c if c.isprintable() else "?" for c in row["title"]),row["state"],"v",row["version"])
@@ -320,6 +326,21 @@ def impact(root, path):
 
 def related(files):
     return resolve({n:describe(n,files) for n in sorted(files) if n.endswith(EXT)})
+
+
+def dependents(roots, graph):
+    """Files that statically reach a root. Dynamic and HTTP-only links are reported as unresolved, not here."""
+    reverse = {}
+    for src, targets in graph[0].items():
+        for dst in targets:
+            reverse.setdefault(dst, set()).add(src)
+    seen, todo = set(), list(roots)
+    while todo:
+        for src in reverse.get(todo.pop(), ()):
+            if src not in seen:
+                seen.add(src)
+                todo.append(src)
+    return seen
 
 
 def affected(files, roots, classify=False, graph=None):

@@ -38,12 +38,13 @@ line 1 and legacy code below. Never put a real credential or private record in a
 }
 ~~~
 
-Example data for action submit, task A. Keep every original line outside the range unchanged.
+Example data for action submit, task A. Send only the replacement of each approved region, keyed by its first line.
+Complete texts under "files" remain accepted instead of "edits".
 
 ~~~json
 {
   "lease":"REPLACE_WITH_CLAIM_RECEIPT",
-  "files":{"calc.py":"def add(x,y): return x+y\nlegacy = 42\n"},
+  "edits":{"calc.py":{"1":"def add(x,y): return x+y\n"}},
   "cases":[{"id":"TC-1","ac":"AC-1","category":"normal","input":"[2,3]","action":"add","expected":"5"},
            {"id":"TC-2","ac":"AC-2","category":"regression","input":"constant","action":"legacy","expected":"42"}]
 }

@@ -135,8 +135,25 @@ class Discovery(Schema):
     citations: dict[Text, list[int]]
 
 
+def grouped(entries, indirect, callers):
+    """Expand "folder/sub/**" to unrelated siblings. Transitive callers must stay listed one by one."""
+    groups = {k: v for k, v in entries.items() if k.endswith("/**")}
+    result = {k: v for k, v in entries.items() if k not in groups}
+    for key in sorted(groups, key=len, reverse=True):
+        prefix = key[:-2]
+        permitted(prefix.rstrip("/"))
+        require(prefix.count("/") >= 2, "Group at least two folders deep: " + key)
+        require(groups[key].startswith("unrelated:"), "Groups only classify unrelated files")
+        members = {p for p in indirect if p.startswith(prefix)} - result.keys()
+        missed = sorted(members & callers)
+        require(not missed, "List transitive callers individually: " + ", ".join(missed[:30]))
+        require(members, "Empty group: " + key)
+        result.update(dict.fromkeys(members, groups[key]))
+    return result
+
+
 def close_discovery(r, data, files):
-    from .navigation import affected
+    from .navigation import affected, dependents, related
     d = Discovery.model_validate(data)
     require(d.roots and len(set(d.roots))==len(d.roots),"R02 unique discovery roots required")
     require(not r["frontier"] and not d.unknowns and not r.get("pending_topics")
@@ -157,7 +174,9 @@ def close_discovery(r, data, files):
             "Independent source citations required")
     require(set(d.citations["legacy"]) != set(d.citations["contracts"]),
             "Separate legacy and contract citations required")
-    direct, indirect, unresolved = affected(files, d.roots, classify=True)
+    graph = related(files)
+    direct, indirect, unresolved = affected(files, d.roots, classify=True, graph=graph)
+    d.indirect = grouped(d.indirect, indirect, dependents(d.roots, graph))
     require(d.indirect.keys() <= indirect and all(
             reason.startswith(("impact:", "unrelated:")) and len(reason.split(":",1)[1].strip()) >= 12
             for reason in d.indirect.values()), "Classify indirect dependencies with rationale")
@@ -456,7 +475,8 @@ def submit_candidate(r, task, data, files):
     t = r["tasks"].get(task)
     require(t and t["state"] == "working" and t["until"] > time.time()
             and data.get("lease") == t["lease"], "Live task lease required")
-    changes = data["files"]
+    require(("files" in data) != ("edits" in data), "Supply either edits or files")
+    changes = data["files"] if "files" in data else scope.expand(files, t, r["changes"], data["edits"])
     require(set(changes) == set(t["paths"]), "Expected exact approved files")
     proposed = scope.submit(files, r["tasks"], t, r["changes"], changes)
     maintenance.protect(r["plan"]["invariants"],files,proposed)
@@ -566,15 +586,17 @@ def reconcile_calls(r, calls):
     if calls and key in r["plan"]["audit_na"]:
         r["qa"].update(verdict="BLOCKED", reason="Offload occurred despite audit waiver")
     elif calls and r["plan"].get("dispatch"):
+        # A refused or lost free call yields no code. The accepted text still needs its own matching receipt below.
         if not all(c["cost"] == 0 and c["model"] and c["mid"] and
-                   (c["status"] == "ok" or c.get("cli_fallback_verified") is True
+                   (c["status"] in ("ok", "Network or response error") or re.fullmatch(r"HTTP \d{3}", c["status"])
+                    or c.get("cli_fallback_verified") is True
                     or (c["role"] == "jev" and c["status"].startswith("ok ")))
                    for c in calls):
             return
         for task, role in r["plan"]["dispatch"].items():
             t = r["tasks"][task]
             expected = digest({p:r["changes"][p] for p in t["paths"]})
-            if not any(c["role"] == role and c["task"] == task
+            if not any((c["status"] == "ok" or c.get("cli_fallback_verified") is True) and c["role"] == role and c["task"] == task
                        and c.get("package") == r["package"]
                        and c.get("lease_hash") == t["accepted_lease"]
                        and c.get("files_hash") == expected and c.get("request_hash")

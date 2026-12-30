@@ -217,7 +217,7 @@ def dispatch(root, engine, project, folder, args):
     if args.action == "ui":
         from .web import serve
 
-        return serve(hub, folder, args.port)
+        return serve(hub, folder, args.port, engine)
     if args.action == "config":
         state = hub.state()
         p = state["policy"]

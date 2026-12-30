@@ -5,7 +5,7 @@ import sys
 
 from app.workflow.engine import require
 
-from .core import CODERS, ROLES, TYPESAFE, Hub
+from .core import CLIS, CODERS, ROLES, TYPESAFE, Hub
 from .gateway import discover, invoke
 
 
@@ -22,13 +22,18 @@ def add_model(hub, mid="", old=None):
     presets = {
         "jev": TYPESAFE,
         "fpt": "https://token-api.fpt.ai/v1",
-        "opencode": "https://opencode.ai/zen/v1",
+        "nvidia": "https://integrate.api.nvidia.com/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "zen": "https://opencode.ai/inference/openai/v1",
+        "opencode": "cli:opencode",
+        "antigravity": "cli:antigravity",
+        "codex": "cli:codex",
         "openrouter": "https://openrouter.ai/api/v1",
         "ollama": "http://127.0.0.1:11434/v1",
         "openai": "https://api.openai.com/v1",
     }
     base = input(
-        "Base URL hoặc fpt, opencode, openrouter, ollama, openai, jev > "
+        "Base URL hoặc nvidia, fpt, gemini, openrouter, ollama, openai, zen, jev, opencode, antigravity, codex > "
     ).strip()
     base = presets.get(base.lower(), base)
     model = input("Model ID > ").strip() or ("jev-latest" if base == TYPESAFE else "")
@@ -42,11 +47,11 @@ def add_model(hub, mid="", old=None):
             "output": float(input("USD/1M output > ")),
         }
     )
-    env = input(
+    env = "" if base in CLIS else input(
         "Tên biến DEVAGENT_* / TYPESAFE_API_KEY, Enter để dùng keyring hoặc không cần khóa > "
     ).strip()
     secret = ""
-    if not env and input("Lưu API key vào keyring? [y/N] > ").lower() == "y":
+    if base not in CLIS and not env and input("Lưu API key vào keyring? [y/N] > ").lower() == "y":
         require(sys.stdin.isatty(), "Cần terminal riêng để nhập khóa")
         secret = getpass.getpass("API key > ")
         require(secret, "Thiếu khóa")
@@ -181,7 +186,7 @@ def settings(root, project, folder):
                 for role in CODERS:
                     routes[role] = [mid, mid]
             elif op == "b":
-                policy["daily"] = float(input("Giới hạn USD/ngày, 0 chỉ miễn phí > "))
+                policy["daily"] = float(input("Giới hạn USD/ngày, 0 chỉ cho model trên máy này (127.0.0.1) > "))
             elif op == "c":
                 policy["jev"] = choose(
                     "Chọn Jev cho code",

@@ -2,7 +2,12 @@
 
 import json
 import os
+import re
+import shutil
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -10,7 +15,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from app.safety import clean
 from app.workflow.engine import require
 
-from .core import TYPESAFE, vault
+from .core import CLIS, TYPESAFE, vault
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -26,7 +31,58 @@ def remaining(headers):
     return read("requests"), read("tokens")
 
 
+def installed(m):
+    from .connections import CLIENTS, executable
+
+    name = CLIENTS[CLIS[m["base"]]][0]
+    path = executable(name, Path("/nonexistent"))
+    require(path, "CLI not installed: " + name)
+    return name, path
+
+
+def cli(m, payload):
+    """Run one official CLI once, in an empty folder, with its tools disabled or read-only."""
+    client = CLIS[m["base"]]
+    name, path = installed(m)
+    text = "\n\n".join(x["content"] for x in payload["messages"])
+    argv = {
+        "codex": ["exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+                  "--sandbox", "read-only", "--model", m["model"], "-"],
+        "opencode": ["run", "--pure", "--format", "json", "--model", m["model"]],
+        # agy -p does not read stdin. Anything that needs approval is denied in this mode.
+        "antigravity": ["-p", text, "--sandbox", "--output-format", "json", "--model", m["model"]],
+    }[client]
+    env = {k: v for k, v in os.environ.items() if k in {
+        "HOME", "USER", "LANG", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}}
+    env["PATH"] = os.pathsep.join((str(Path(path).parent), str(Path(shutil.which(name)).parent),
+                                   "/usr/local/bin", "/usr/bin", "/bin"))
+    if client == "opencode":
+        env["OPENCODE_CONFIG_CONTENT"] = '{"permission":{"*":"deny"},"share":"disabled"}'
+    with tempfile.TemporaryDirectory(prefix="devagent-") as folder:
+        result = subprocess.run([path, *argv], cwd=folder, env=env, capture_output=True, timeout=300,
+                                input=b"" if client == "antigravity" else text.encode())
+    out, seen = result.stdout[:2_000_000].decode(errors="replace"), result.stdout + result.stderr
+    if result.returncode:
+        low = seen.decode(errors="replace").lower()
+        code = (429 if re.search(r"quota|rate.?limit|usage limit|resource_exhausted", low)
+                else 401 if re.search(r"log ?in|sign ?in|unauthenticated|unauthorized", low) else 502)
+        raise HTTPError(m["base"], code, "CLI", {}, None)
+    if client == "opencode":
+        rows = [json.loads(line) for line in out.splitlines() if line.strip()]
+        require(not any(row.get("type") == "error" for row in rows), "CLI error")
+        out = "".join(row["part"]["text"] for row in rows if row.get("type") == "text")
+    if client == "antigravity":
+        body = json.loads(out)
+        require(body.get("status") == "SUCCESS", "CLI error")
+        out = body["response"]
+    return {"choices": [{"message": {"content": out}}]}
+
+
 def request(mid, m, path, payload=None):
+    if m["base"] in CLIS:
+        require(payload, "Enter the CLI model name manually")
+        m["_remaining"] = None, None
+        return cli(m, payload)
     key = vault(mid) if m["stored"] else os.environ.get(m["env"], "")
     require(key or not (m["env"] or m["stored"]), "Missing API credential")
     headers = {"Content-Type": "application/json"}
@@ -38,7 +94,7 @@ def request(mid, m, path, payload=None):
         headers=headers,
         data=json.dumps(payload).encode() if payload else None,
     )
-    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=60) as res:
+    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=300 if payload and payload.get("max_tokens", 0) > 128 else 60) as res:
         m["_remaining"] = remaining(res.headers)
         body = json.loads(res.read(2_000_000))
     return body.get("data", body)
@@ -140,6 +196,8 @@ def invoke(hub, mid, m, role, prompt, run="", task=""):
                 }
             },
         }
+    if m["base"] in CLIS:
+        installed(m)
     cid, cost = reserve(hub, mid, m, role, run, task, payload)
     started = time.monotonic()
     status = "error"

@@ -24,9 +24,11 @@ All paths in this table are relative to [standalone/hub](../standalone/hub).
 | regression.py | Local test replay, past evidence and project memory |
 | local.py | Finite local Git reads, separately approved application and staging, interrupted-write journal |
 | core.py, gateway.py, __init__.py | Model registry, role policy, API request checks, usage and proposal records |
+| metering.py | Measured Codex and Claude Code token usage per task, quota before and after |
+| delegate.py | Drafting by an assigned model before approval, local submission of approved text |
 | connections.py, workers.py | Host CLI connection commands and separately controlled isolated CLI invocation |
 | orchestrator.py, scheduler.py | Dispatch grants, pool cooldowns, two-worker admission, job locks, history and reconciliation |
-| terminal.py, web.py, index.html | User-facing terminal settings and local Model Hub UI |
+| terminal.py, web.py, guide.py, index.html | Terminal settings, local UI with next steps, command lookup and Model Hub |
 | exchange.py | Usage exchange and import helpers |
 
 ## Other repository paths

@@ -57,7 +57,7 @@ The agent sends versioned JSON through stdin or `devagent submit RUN --file /pri
 
 ### 2. Implement within scope
 
-Claim a ready task, retain its lease privately and supply complete replacement texts keyed by approved path, together with the exact cases. Use one-based baseline line ranges. A new file uses [1,0]. Shared file edits must preserve earlier approved changes and follow explicit dependencies. Deletion, renaming, mode changes and automatic formatting are outside this workflow.
+Claim a ready task, retain its lease privately and supply edits, a map from approved path to the first line of each approved region to its replacement text, together with the exact cases. The CLI rebuilds the complete text and checks it. Complete texts under files are still accepted. Use one-based baseline line ranges. A new file uses [1,0]. Shared file edits must preserve earlier approved changes and follow explicit dependencies. Deletion, renaming, mode changes and automatic formatting are outside this workflow.
 
 Use `devagent --compact submit RUN --auto-qa --file /private/candidate.json` to run QA once the final candidate is locked. Inspect QC_TEST_PLAN.md, changes.txt and LEGACY_IMPACT.md. Submission does not mean tests passed. If a new conflict requires a behavior change, stop the affected task and reopen only the affected decision with evidence. Keep unrelated defects separate.
 
@@ -122,6 +122,7 @@ The runtime compares scoped text, detects selected syntax patterns and records h
 
 ~~~bash
 devagent status RUN
+devagent --compact status RUN
 devagent history RUN
 devagent dashboard RUN
 devagent doctor --run RUN
@@ -241,11 +242,37 @@ devagent today
 
 Use registered Managed runs for replay. Check the original and current baseline before interpreting a result. Partial reruns cannot clear a full failure. Project memory supplies leads only. Verify earlier findings in the current code. Usage counts for CLI JSON do not include the entire IDE conversation.
 
+### Token reports
+
+~~~bash
+devagent report
+devagent report RUN
+devagent report --days 7 --json
+~~~
+
+The report reads the usage counters that Codex and Claude Code already write on this computer and assigns each chat turn to the task whose run ID appears in it. It separates new input, cached input and output per phase, and shows the Codex quota percentages before and after a task. Quota is account-wide, so other work done at the same time is included. Turns in the same project without a run ID are listed separately, which lets you compare `/dev` with working directly.
+
+Only counters, times, folders and IDs are kept in `~/.devagent/data/metering.db`. Prompts, code and messages are never stored. TOKENS.md beside the task reports is refreshed after build, automatic QA, qa, review and local apply. Run `devagent report RUN` once more after the last chat reply, because the IDE writes the final counters after the command ends. Antigravity is not measured. The same figures are in `devagent ui`, tab Token.
+
 ## Model Hub and CLI workers
 
-Inspect `devagent settings`, `devagent hub config`, `devagent budget`, `devagent connections` and `devagent quota`. The optional local UI is `devagent hub ui`. Keep its private URL local. Analysis, planning, testing and review retain fixed roles. Hybrid and optional Jev apply to coding roles only. CLI dispatch uses its own approved routes. It does not call Jev.
+Inspect `devagent settings`, `devagent hub config`, `devagent budget`, `devagent connections` and `devagent quota`. Run `devagent ui` for a local page with the next step of each task, a command lookup and provider setup. It only displays commands and never approves anything. A zero daily budget blocks every remote API, including free models, and allows only 127.0.0.1. Keep its private URL local. Analysis, planning, testing and review retain fixed roles. Hybrid and optional Jev apply to coding roles only. CLI dispatch uses its own approved routes. It does not call Jev.
 
 Use `devagent connect codex`, `devagent connect antigravity` or `devagent connect opencode` for official CLI status. Only the user should supply --login. Login may contact the provider. Host credentials are not passed into worker containers. UNKNOWN quota is not free usage. The zero daily API policy blocks external inference even on a model labeled free. Do not use a local proxy that incurs charges.
+
+### Delegate coding to a cheaper model
+
+The lead model plans, an assigned model drafts code, the human approves the exact code and the CLI submits it. Set up a model with `devagent ui`, tab Provider. The agent writes a plan file with offload and dispatch, without replacements.
+
+~~~bash
+devagent draft RUN --file /tmp/devagent-RUN.json
+devagent approve RUN VERSION
+devagent build RUN
+~~~
+
+`draft` shows the exact prompt and destinations and asks for confirmation. It sends the approved regions with 60 lines around them, tries each assigned model at most twice, applies the region and maintenance checks to every answer and submits the plan. `build` makes no model call. It works for any plan that pins replacements for every region. Only models marked free are eligible. A remote model also needs a daily budget above zero.
+
+A provider can be an OpenAI compatible API or an official CLI that you signed in to: `cli:codex`, `cli:opencode` or `cli:antigravity`. The CLI runs on this computer in an empty folder with tools denied, or read-only for Codex. This is weaker isolation than the container dispatch below.
 
 ### Isolated dispatch prerequisites
 

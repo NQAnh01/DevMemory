@@ -137,6 +137,19 @@ def dashboard(engine, project, root, args):
         time.sleep(1)
 
 
+def receipt(r):
+    """State an agent needs to act. Bodies stay in the reports directory."""
+    from hub.brief import next_action
+    qa = r.get("qa") or {}
+    return dict(id=r["id"], version=r["version"], state=r["state"], mode=r["mode"], step=r["step"],
+                next=next_action(r), ready=r["ready"], reports=r["reports"],
+                tasks={k: dict(state=t["state"], paths=t["paths"]) for k, t in r["tasks"].items()},
+                changed=sorted(r.get("changes", {})), frontier=list(r.get("frontier", {})),
+                decisions=len(r.get("decisions", {})), review=r.get("review"),
+                verdict=qa.get("verdict"), reason=qa.get("reason"),
+                failed=[k for k, row in qa.get("results", {}).items() if row["status"] != "PASS"])
+
+
 def execute(engine, project, args):
     command, run = args.command, getattr(args, "run", "")
     if command in ("status", "history"):
@@ -213,6 +226,16 @@ def execute(engine, project, args):
     return result
 
 
+def measure(engine, project, args):
+    """Refresh the token report at the points where a phase ends."""
+    ends = args.command in ("build", "qa", "review") or getattr(args, "auto_qa", False) or getattr(args, "operation", "") == "apply"
+    if ends and getattr(args, "run", None):
+        from hub.metering import automatic
+        line = automatic(engine, project, args.run)
+        if line and sys.stderr.isatty():
+            print(line, file=sys.stderr)
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -226,7 +249,9 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
-    from hub import lifecycle, brief, regression, connections, orchestrator
+    from hub import lifecycle, brief, regression, connections, orchestrator, delegate, metering
+    delegate.register(commands)
+    metering.register(commands)
     orchestrator.register(commands)
     regression.register(commands)
     connections.register(commands)
@@ -242,6 +267,7 @@ def main():
     recovery.add_argument("--peer", type=Path)
     commands.add_parser("pair").add_argument("run")
     commands.add_parser("settings")
+    commands.add_parser("ui").add_argument("--port", type=int, default=0)
     commands.add_parser("jobs")
     commands.add_parser("menu").add_argument("--plain",action="store_true")
     commands.add_parser("impact").add_argument("path", nargs="?")
@@ -282,6 +308,15 @@ def main():
         result = orchestrator.execute(engine,root,project,args)
         print(json.dumps(result,ensure_ascii=False))
         if isinstance(result,dict) and (code:=outcome(result)):
+            sys.exit(code)
+        return
+    if args.command=="report":
+        return print(metering.execute(engine,project,args),end="" if not args.json else "\n")
+    if args.command in ("draft","build"):
+        result = delegate.execute(engine,root,project,args)
+        measure(engine,project,args)
+        print(json.dumps(result,ensure_ascii=False,separators=(",",":")))
+        if code:=outcome(result):
             sys.exit(code)
         return
     if args.command in ("connect","connections","quota","budget"):
@@ -328,7 +363,9 @@ def main():
     if args.command == "pair":
         return print(json.dumps(recovery.pair(engine, project, args.run)))
     if args.command == "local":
-        return print(local.execute(engine, project, args))
+        result = local.execute(engine, project, args)
+        measure(engine, project, args)
+        return print(result)
     if args.command in ("notes", "import-usage"):
         if args.command == "import-usage" or args.action == "sync":
             p = (args.file if args.command == "import-usage" else args.directory).expanduser().absolute()
@@ -353,6 +390,8 @@ def main():
                 return interactive(engine,project,folder,root)
             return print(menu(engine, project, folder, ""))
         return print(json.dumps(impact(folder, args.path), ensure_ascii=False))
+    if args.command == "ui":
+        args.command, args.action = "hub", "ui"
     if args.command == "hub":
         if args.action in ("route", "work"):
             current = engine.read(project, args.run)
@@ -366,6 +405,9 @@ def main():
     if args.command == "dashboard":
         return dashboard(engine, project, folder, args)
     result = execute(engine, project, args)
+    measure(engine, project, args)
+    if args.compact and args.command == "status" and result.get("factory"):
+        result = receipt(result)
     if args.compact and args.command in ("submit","start","qa"):
         task = next((k for k,v in result["tasks"].items() if v.get("lease")),None)
         result = dict(id=result["id"],version=result["version"],state=result["state"],

@@ -7,6 +7,7 @@ import re
 from app.safety import clean
 from app.workflow.engine import require
 from .navigation import EXT
+from .scope import pinned
 from .snapshot import digest, snapshot
 
 PROFILES = {"eco": (2, 3), "balanced": (5, 6), "deep": (12, 12)}
@@ -67,7 +68,7 @@ def next_action(r):
             return "analysis only, promote for development"
         return "prepare plan" if r.get("gate1") else "complete discovery"
     if r.get("index")==1:
-        return "inspect task leases and ready tasks"
+        return "build" if pinned(r.get("tasks")) else "inspect task leases and ready tasks"
     return "review evidence" if r.get("qa") else "check candidate before QA"
 
 

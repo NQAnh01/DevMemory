@@ -302,6 +302,9 @@ def test_interactive_keys(tmp_path):
         read_to("Esc/q")
         os.write(master,b"\x1b[B")
         assert b"> 2" in read_to("Esc/q")
+        os.write(master,b"7")
+        report = read_to("Esc/q")
+        assert b"Codex" in report and b"R36" in report and b"R01" in report
         os.write(master,b"4")
         assert "Chưa có".encode() in read_to("Esc/q")
         os.write(master,b"\x1b")
@@ -420,3 +423,46 @@ def test_cli_qa_exit_codes():
     assert outcome({"verdict":"PARTIAL"})==3
     assert outcome({"scope_errors":["changed"]})==5
     assert outcome({"qa":{"verdict":"PASS"}})==0
+
+
+def test_inspection_binding(tmp_path, monkeypatch):
+    from standalone.hub import inspection, maintenance
+    monkeypatch.setenv("HOME", str(tmp_path))
+    engine, key, rid = project(tmp_path, "app")
+    run = engine.read(key, rid)
+    panel = inspection.panel(engine, key, rid)
+    assert rid in panel and "Chưa có plan" in panel
+    assert all(item["rule"] in panel for item in maintenance.registry().values())
+    assert engine.read(key, rid) == run
+    run.update(plan=dict(kind="FUNC-ONLY", maintenance_version=maintenance.VERSION,
+                         rule_set=maintenance.policy()), plan_version=3)
+    assert "chưa duyệt" in inspection.binding(run)
+    run["approval"] = factory.package(run)
+    assert "Managed" in inspection.binding(run)
+    run["approval"] = "invalid"
+    assert "Managed" not in inspection.binding(run)
+    run["plan"]["rule_set"] = "old"
+    assert "cũ" in inspection.binding(run)
+    run["execution"] = "native"
+    assert "Native" in inspection.binding(run)
+
+
+def test_inspection_skill_integrity(tmp_path, monkeypatch):
+    from standalone.hub import inspection
+    from scripts.ai_hub import digest
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = tmp_path / ".agents/skills/dev"
+    (path / "agents").mkdir(parents=True)
+    file = path / "SKILL.md"
+    file.write_text("skill")
+    (path / "agents/openai.yaml").write_text("meta")
+    assert "chưa xác minh" in inspection.skills()
+    manifest = tmp_path / ".config/ai-hub/manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({str(path): digest(path)}))
+    assert inspection.skills().count("đã cài") == 1
+    file.write_text("edited")
+    assert "khác bản cài" in inspection.skills()
+    file.unlink()
+    file.symlink_to(manifest)
+    assert "liên kết" in inspection.skills() and "đã cài" not in inspection.skills()

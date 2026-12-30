@@ -69,6 +69,8 @@ Review with `devagent review RUN VERSION TASK accept` or `reject`. The terminal 
 
 ### Maintenance safety
 
+Use option 7 in `devagent menu` or run `devagent inspect` to check open tasks. Use `devagent inspect --run ID` for one task. The panel groups controls by runtime gate, approval and review. Recorded signals are historical observations. A matching plan does not prove current QA or compliance. Native mode only observes edits. The standalone `devagent skills` command checks expected files against the local installation manifest. IDE loading requires separate verification.
+
 Use `devagent rules R31` for one control or `devagent rules` for the complete R01–R36 registry. Keep the full list out of routine prompts. Read RULE_AUDIT.md beside the phase reports. It records the policy fingerprint, approved task-to-AC mapping, change metrics and available invariant results. A rule with no recorded signal still requires review. Native reports describe observed changes only.
 
 Managed approvals bind the rule version and fingerprint. After upgrading, check `devagent doctor --run RUN` before resuming. A legacy plan needs new gates. With the original baseline intact and workers released, submit the following body from a private file using `devagent submit RUN --file FILE` with the actual current version. The user confirms at the terminal.

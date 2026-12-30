@@ -233,6 +233,8 @@ def main():
     lifecycle.register(commands)
     brief.register(commands)
     commands.add_parser("rules").add_argument("rule",nargs="?")
+    commands.add_parser("inspect").add_argument("--run")
+    commands.add_parser("skills")
     commands.add_parser("doctor").add_argument("--run")
     recovery = commands.add_parser("recover")
     recovery.add_argument("title")
@@ -290,6 +292,9 @@ def main():
         if code:=outcome(result):
             sys.exit(code)
         return
+    if args.command in ("inspect", "skills"):
+        from hub import inspection
+        return print(inspection.skills() if args.command == "skills" else inspection.panel(engine, project, args.run))
     if args.command=="rules":
         from hub.maintenance import registry,VERSION
         rules=registry()

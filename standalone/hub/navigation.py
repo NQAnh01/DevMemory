@@ -28,6 +28,8 @@ def menu(engine, project, folder, branch):
     ]
     for i, (key, label) in enumerate(ACTIONS, 1):
         lines.append(f"{i:02}  /{key:<15} {label}")
+    lines.append("06  devagent doctor  · Chẩn đoán")
+    lines.append("07  devagent inspect · Kiểm tra skill và rule")
     lines.append("\nGợi ý")
     for r in pending[:3]:
         action = "dev resume" if r["state"]=="paused" else "dev-status"
@@ -46,7 +48,7 @@ def interactive(engine,project,folder,root):
     import termios
     import tty
     from . import brief, terminal
-    entries = ["Tạo task", "Phân tích", "Review", "Xem phiên", "Cài đặt", "Chẩn đoán"]
+    entries = ["Tạo task", "Phân tích", "Review", "Xem phiên", "Cài đặt", "Chẩn đoán", "Kiểm tra skill và rule"]
     index = 0
     while True:
         print("DevAgent Standalone ·", "".join(c if c.isprintable() else "?" for c in folder.name))
@@ -56,7 +58,7 @@ def interactive(engine,project,folder,root):
         old = termios.tcgetattr(fd)
         try:
             tty.setcbreak(fd,termios.TCSANOW)
-            print("↑ ↓ Enter · 1-6 · Esc/q thoát",flush=True)
+            print("↑ ↓ Enter · 1-7 · Esc/q thoát",flush=True)
             key = os.read(fd,1)
             while key in (b"\x1b",b"\x1b[") and select.select([fd],[],[],0.15)[0]:
                 key += os.read(fd,1)
@@ -67,9 +69,13 @@ def interactive(engine,project,folder,root):
         if key in (b"\x1b[A", b"\x1b[B"):
             index = (index+(1 if key.endswith(b"B") else -1))%len(entries)
             continue
-        if key in (b"1",b"2",b"3",b"4",b"5",b"6"):
+        if key in (b"1",b"2",b"3",b"4",b"5",b"6",b"7"):
             index = int(key)-1
         elif key not in (b"\n",b"\r"):
+            continue
+        if index==6:
+            from .inspection import panel
+            print(panel(engine, project))
             continue
         if index==4:
             return terminal.settings(root,project,folder)

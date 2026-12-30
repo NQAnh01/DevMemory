@@ -3,7 +3,7 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import guide, metering
+from . import guide, metering, ruleset
 from .gateway import discover, invoke
 
 
@@ -66,9 +66,12 @@ def server(hub, folder, port, engine=None):
                         "probe",
                         'Return exactly {"ok":true}',
                     )
+                elif op == "ruleset":
+                    ruleset.change(folder, d["name"], d["on"] is True)
                 elif op != "state":
                     hub.change(op, d)
                 result = dict(**hub.state(), folder=folder.name)
+                result["rulesets"] = ruleset.overview(folder)
                 if engine:
                     result["guide"] = guide.tasks(engine, hub.project)
             except ValueError as exc:

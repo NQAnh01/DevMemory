@@ -7,6 +7,7 @@ import re
 import tokenize
 
 from app.workflow.engine import require
+from . import ruleset
 
 
 VERSION="3.10.5"
@@ -104,7 +105,7 @@ def validate(files, paths, permissions):
     require(isinstance(permissions,dict) and permissions.keys() <= set(paths),"Permission outside scope")
     for path in paths:
         rules=permissions.get(path,{})
-        require(isinstance(rules,dict) and rules.keys() <= KINDS and all(
+        require(isinstance(rules,dict) and all(k in KINDS or ruleset.ID.fullmatch(k) for k in rules) and all(
             isinstance(v,str) and 12<=len(v.strip())<=500 for v in rules.values()),"Invalid maintenance permission")
         require(not (migration(path) and path in files),"Existing migrations are immutable")
         name=PurePosixPath(path.lower()).name
@@ -282,6 +283,9 @@ def plan_profile(files,inputs,paths):
         sample=conventions(files,neighbors)
         modules[folder]=dict(access=sample["access"],naming=naming(sample["helpers"]))
     profile["modules"]=modules
+    if hasattr(files,"project"):
+        # Pinned in the plan, so a later edit of the rule set cannot change what was approved.
+        profile["project"]=ruleset.relevant(files.project,paths)
     return profile
 
 
@@ -349,8 +353,14 @@ def inspect(files,changes,permissions,tests=(),profile=None):
             style=conventions({path:(text.encode(),420)},[path])["access"]
             if style not in ("unknown",metrics["local_access"]):
                 guarded.add("access")
+        # Plans made before project rule sets existed keep the strict behavior.
+        project=(profile or {}).get("project")
+        if project is not None and "access" not in project["enable"]:
+            guarded=guarded-{"access"}
         denied=guarded-set(allowed)
         ids=sorted({rule for kind in denied for rule in GUARDS[kind]})
+        missed=[rule for rule in ruleset.broken((project or {}).get("rules",[]),path,before,text) if rule["id"] not in allowed]
+        require(not missed,"Project rule not met for "+path+": "+" ".join(rule["id"]+" "+rule["text"] for rule in missed))
         require(not denied,"Phase 1 permission required for "+path+": "+", ".join(sorted(denied))+" "+" ".join(ids))
         results[path]=dict(hunks=hunks,signals=sorted(flags),permissions=sorted(allowed),metrics=metrics)
     return results
@@ -391,6 +401,13 @@ def audit(r,details):
     for key,(kind,label) in RULES.items():
         hits=[p for p,info in details.items() if any(key in GUARDS[k] for k in info.get("signals",[]))]
         rows.append(key+" · "+kind+" · "+label+" · "+(", ".join(hits) if hits else "No specific signal recorded"))
+    project=plan.get("conventions",{}).get("project")
+    if project:
+        rows.append("## Project rules "+(", ".join(project["sets"]) or "none"))
+        if "access" not in project["enable"]:
+            rows.append("R24 and R25 · off for this project")
+        for rule in project["rules"]:
+            rows.append(rule["id"]+" · "+("gate" if "forbid" in rule or "match" in rule else "review")+" · "+rule["text"])
     rows.extend(native.get("scope_errors",[]))
     return "\n\n".join(rows)+"\n"
 

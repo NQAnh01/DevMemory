@@ -2,6 +2,13 @@
 
 This file tracks the Standalone workflow on `feature/agents`. The version numbers describe product milestones. They do not imply published package versions, Git tags or deployments. DevMemory Server has a separate lifecycle.
 
+## 3.12.0 — Project rule sets (candidate)
+
+- Add `rules/projects/*.yaml`, `devagent ruleset` and the tab Rules. The first set is TTD.
+- R24 and R25 now apply only to projects that enable `access`. Every other shared rule is unchanged. **Attach TTD projects once after installing, otherwise these two checks are off there.**
+- Show the agent only the project rules that fit a file. Check patterns on changed lines only.
+- Plans approved earlier keep the strict behavior.
+
 ## 3.11.0 — Smaller payloads, delegated coding and token reports (candidate)
 
 - Submit approved regions with `edits` instead of whole files. `devagent build` submits text that Gate 2 already approved and runs QA without a model call. Group unrelated discovery files by folder. Add `--compact status`.

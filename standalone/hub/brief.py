@@ -7,6 +7,7 @@ import re
 from app.safety import clean
 from app.workflow.engine import require
 from .navigation import EXT
+from .ruleset import pointer
 from .scope import pinned
 from .snapshot import digest, snapshot
 
@@ -230,6 +231,8 @@ def build(engine, project, args):
                   baseline_changed=current!=r["baseline"],gate1=bool(r.get("gate1")),
                   approval=bool(r.get("approval") and r.get("approval")==r.get("package")),
                   peers=r.get("recovery",{}).get("members",{}))
+    if note:=pointer(files.project):
+        result["project_rules"]=note
     if r.get("native") and r.get("integrity")!=digest(files.integrity):
         result.update(baseline_changed=True,next="check hidden configuration drift")
         current=digest([current,files.integrity])

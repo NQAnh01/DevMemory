@@ -9,7 +9,7 @@ import time
 
 from app.safety import clean
 from app.workflow.engine import live, require
-from . import factory, lifecycle, maintenance, scope
+from . import factory, lifecycle, maintenance, ruleset, scope
 from .core import CODERS, Hub
 from .gateway import check_budget, invoke
 from .snapshot import digest, snapshot
@@ -58,6 +58,9 @@ def prompt(plan, task, prior, files):
     contract = {k: plan[k] for k in ("intent", "rules", "contracts", "reuse", "preserve", "prohibited", "allowed_behavior")}
     contract.update(goal=task["goal"], acceptance={k: plan["ac"][k] for k in task["criteria"]},
                     permissions={p: v for p, v in plan["maintenance"].items() if p in task["regions"]})
+    own = ruleset.relevant(getattr(files, "project", None), task["regions"])["rules"]
+    if own:
+        contract["project_rules"] = [r["id"] + " " + r["text"] for r in own]
     text = clean("\n\n".join([
         maintenance.BRIEF,
         "Implement the goal by rewriting only the regions marked REPLACE. Answer with one block per region and nothing else. "

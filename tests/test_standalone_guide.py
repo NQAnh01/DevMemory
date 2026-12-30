@@ -67,7 +67,7 @@ def test_page_shows_open_tasks_without_changing_them(tmp_path):
 def shown():
     block = HTML[HTML.index("const lookup = ["):HTML.index("const plain =")]
     rows = re.findall(r'\[\s*"([^"]+)",\s*"([^"@][^"]*)"', block)
-    assert len(rows) == 16
+    assert len(rows) == 17
     return sorted({cmd for _, cmd in rows} | {"qa ID VERSION", "native-check ID"})
 
 

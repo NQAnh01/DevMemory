@@ -24,6 +24,7 @@ All paths in this table are relative to [standalone/hub](../standalone/hub).
 | regression.py | Local test replay, past evidence and project memory |
 | local.py | Finite local Git reads, separately approved application and staging, interrupted-write journal |
 | core.py, gateway.py, __init__.py | Model registry, role policy, API request checks, usage and proposal records |
+| ruleset.py, rules/projects | Rule sets for particular projects and which projects use them |
 | metering.py | Measured Codex and Claude Code token usage per task, quota before and after |
 | delegate.py | Drafting by an assigned model before approval, local submission of approved text |
 | connections.py, workers.py | Host CLI connection commands and separately controlled isolated CLI invocation |

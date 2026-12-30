@@ -1,0 +1,29 @@
+# Rules that belong to the TTD projects only. One rule set can serve many projects.
+# Attach a project on this computer with "devagent ruleset use ttd" inside its folder,
+# or list folder names or absolute paths here and install again.
+name: TTD
+projects: []
+
+# Built-in checks that are off unless a project asks for them.
+# access: keep Eloquent where the module uses Eloquent (R24) and SQL where it uses SQL (R25).
+enable: [access]
+
+# A rule with forbid, or match and must, is checked by DevAgent on changed lines and costs no tokens.
+# A rule without them is shown to the agent, only when a changed file fits paths.
+rules:
+  - id: TTD-01
+    text: Never commit or push TTD Client or TTD API. List the changed files for the user.
+
+  - id: TTD-02
+    text: A numeric input needs a lower bound. Use min 0 unless the requirement allows negative values.
+    paths: ["*.vue", "*.blade.php"]
+    match: '<input\b[^>]*\btype\s*=\s*["'']number["''][^>]*>|<(?:el-input-number|a-input-number)\b[^>]*>'
+    must: '\bmin\s*='
+
+  - id: TTD-03
+    text: Validate the same lower bound again in the API request. Ask whether zero is allowed if the requirement does not say.
+    paths: ["*Request.php", "*Controller.php"]
+
+  - id: TTD-04
+    text: Show numbers with the format helper that nearby screens already use. Do not add another format.
+    paths: ["*.vue", "*.js", "*.ts", "*.blade.php"]

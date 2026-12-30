@@ -351,7 +351,7 @@
   <main>
     <nav>
       <button class="sel">Bắt đầu</button><button>Provider & model</button
-      ><button>Phân công agent</button><button>Token</button><button>Lịch sử API</button>
+      ><button>Phân công agent</button><button>Token</button><button>Lịch sử API</button><button>Rules</button>
     </nav>
     <div class="tab">
       <section>
@@ -479,6 +479,16 @@
         usage.
       </p>
       <div id="calls"></div>
+    </section>
+    </div>
+    <div class="tab" hidden>
+    <section>
+      <h2>Rule theo dự án</h2>
+      <p>
+        34 rule chung áp dụng cho mọi dự án. R24 và R25 (Eloquent, SQL) chỉ bật khi bộ rule dự án yêu cầu. Bộ rule bên dưới chỉ áp dụng cho dự
+        án bạn gắn, và một bộ dùng được cho nhiều dự án.
+      </p>
+      <div id="rulesets"></div>
     </section>
     </div>
   </main>
@@ -868,6 +878,7 @@
         ["Ghi code đã duyệt vào dự án", "local apply ID VERSION", "Không commit. Bạn xem lại và tự commit."],
         ["Chạy lại test của task cũ", "test ID"],
         ["Theo dõi tiến độ trực tiếp", "dashboard ID --watch"],
+        ["Gắn bộ rule TTD cho dự án này", "ruleset use ttd"],
         ["Xem token và quota đã dùng cho task", "report ID"],
         ["Xem lỗi từng gặp ở một file", "memory --path app/Order.php"],
       ]],
@@ -912,6 +923,39 @@
       $("lookup").replaceChildren(...(blocks.length ? blocks : ["Không thấy lệnh phù hợp. Thử từ ngắn hơn."]));
     }
     const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
+    function renderRules() {
+      const box = $("rulesets");
+      box.replaceChildren();
+      for (const s of state.rulesets) {
+        const d = document.createElement("div"),
+          head = document.createElement("div"),
+          h = document.createElement("h3"),
+          p = document.createElement("p");
+        d.className = "task";
+        head.className = "row";
+        h.textContent = s.name + (s.active ? " · đang áp dụng" : "");
+        head.append(h, btn(s.active ? "Gỡ khỏi dự án này" : "Áp dụng cho dự án này", async () => {
+          if (s.active && !confirm("Gỡ bộ rule " + s.name + " khỏi dự án " + state.folder + "?")) return;
+          await api("ruleset", { name: s.id, on: !s.active });
+        }));
+        p.textContent = s.projects.length ? "Dự án: " + s.projects.join(", ") : "Chưa gắn dự án nào.";
+        d.append(head, p);
+        if (s.enable.includes("access")) d.append(ruleRow("R24, R25", "Giữ Eloquent ở nơi đang dùng Eloquent, giữ SQL ở nơi đang dùng SQL.", true, []));
+        for (const r of s.rules) d.append(ruleRow(r.id, r.text, r.checked, r.paths));
+        box.append(d);
+      }
+      if (!state.rulesets.length) box.append("Chưa có bộ rule dự án. Thêm file vào rules/projects trong DevMemory rồi cài lại.");
+    }
+    function ruleRow(id, text, checked, paths) {
+      const e = document.createElement("div"),
+        b = document.createElement("b"),
+        small = document.createElement("small");
+      e.className = "entry";
+      b.textContent = id + " ";
+      small.textContent = " " + (checked ? "DevAgent tự chặn" : "Nhắc agent") + (paths.length ? " · " + paths.join(", ") : "");
+      e.append(b, text, small);
+      return e;
+    }
     async function measure() {
       $("meterNote").textContent = "Đang đọc số liệu của Codex và Claude Code…";
       const r = await api("report");
@@ -995,6 +1039,7 @@
     function render() {
       renderGuide();
       renderSetup();
+      renderRules();
       const { models, policy, roles, calls } = state,
         entries = Object.entries(models);
       const isJev = (m) => m.base === "https://api.typesafe.ai/v1";

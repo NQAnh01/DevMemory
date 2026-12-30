@@ -3,7 +3,7 @@
 Read D rules RULE_ID on demand. For multiple external production callers justify an isolated alternative in plan.alternatives[path]. Pin exact replacements for multi-line regions. Review RULE_AUDIT.md before acceptance.
 
 For Managed and Native work, read only relevant context. Match the closest existing module's
-naming, structure, errors and query style (Eloquent, Query Builder or SQL). Greenfield work
+naming, structure, errors and query style. R24 and R25 are enforced only where a project rule set enables access. Greenfield work
 needs no precedent. Reuse compatible helpers unchanged. If a change risks other callers,
 propose a separate narrow helper and get approval. Pass relevant constraints to authorized
 workers. Explain new migration fields once above the class or anonymous class return.

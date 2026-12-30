@@ -158,6 +158,7 @@ def prepare(engine,hub,args,request):
     grant["prompt"]=clean(json.dumps(dict(task=args.task,goal=t["goal"],regions=t["regions"],
         criteria={k:r["plan"]["ac"][k] for k in t["criteria"]},brief=request["brief"],
         **({"access":r["plan"]["conventions"]["access"]} if r["plan"].get("conventions",{}).get("access") in ("sql","eloquent") else {}),
+        **({"project_rules":[x["id"]+" "+x["text"] for x in own]} if (own:=r["plan"].get("conventions",{}).get("project",{}).get("rules")) else {}),
         instruction=maintenance.BRIEF+' Return only JSON {"files":{"approved/path":"complete replacement text"}}. No tools.'),
         ensure_ascii=False,separators=(",",":")))
     require(request["lease"] not in grant["prompt"],"Lease disclosure")

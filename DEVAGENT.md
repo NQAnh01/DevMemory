@@ -242,6 +242,21 @@ devagent today
 
 Use registered Managed runs for replay. Check the original and current baseline before interpreting a result. Partial reruns cannot clear a full failure. Project memory supplies leads only. Verify earlier findings in the current code. Usage counts for CLI JSON do not include the entire IDE conversation.
 
+### Project rule sets
+
+Shared rules R01–R36 live in the CLI and apply to every project, except R24 and R25 (Eloquent and SQL access), which a project enables. Rules for particular projects live in `rules/projects/NAME.yaml`. One rule set can serve many projects, and a project can use several.
+
+~~~bash
+devagent ruleset use ttd        # inside each TTD project folder
+devagent ruleset list
+devagent ruleset show --path app/Http/Requests/OrderRequest.php
+devagent ruleset unuse ttd      # asks for confirmation in a terminal
+~~~
+
+You can also list folder names or absolute paths under `projects` in the file. After editing a file run `bash devagent.sh install`. Attachments made with `use` stay in `~/.devagent/data/rulesets.json` and survive installation. The tab Rules in `devagent ui` shows the same information.
+
+A rule with `forbid`, or with `match` and `must`, is a regular expression checked against changed lines, so it costs no tokens and never reports old code. It sees text, not meaning: a wrapped component or a bound variable can escape it. A rule without a pattern is guidance that the agent reads only for files that match `paths`. An approved exception goes into `maintenance` under the rule ID. The rules that applied during planning are pinned in the plan.
+
 ### Token reports
 
 ~~~bash

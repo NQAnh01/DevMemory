@@ -10,6 +10,7 @@ import stat
 import re
 
 from app.workflow.engine import require, safe_path
+from . import ruleset
 
 
 def digest(data):
@@ -121,6 +122,7 @@ def snapshot(root):
     require(os.name == "posix", "BLOCKED: descriptor isolation unavailable")
     files = Sources(root)
     files.integrity = {}
+    files.project = ruleset.active(root)
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
     def config_tree(fd,prefix):

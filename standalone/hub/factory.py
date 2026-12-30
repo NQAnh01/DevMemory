@@ -17,7 +17,7 @@ from app.safety import clean
 from app.workflow.engine import Engine, require, step, view
 from .core import Schema
 from .snapshot import candidate, digest, permitted, snapshot
-from . import sandbox, scope, suites, maintenance
+from . import ruleset, sandbox, scope, suites, maintenance
 
 Text = Annotated[str, Field(min_length=1, max_length=32768)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
@@ -694,6 +694,10 @@ def transition(r, action, task, data, files, now):
     if action == "approve":
         require(r["state"] == "awaiting_approval" and r["package"] == package(r) and current_rules(r["plan"]),
                 "No pending approval")
+        planned = r["plan"].get("conventions", {}).get("project")
+        if planned is not None and hasattr(files, "project"):
+            require(planned == ruleset.relevant(files.project, {p for t in tasks.values() for p in t["paths"]}),
+                    "Project rules changed after planning. Revise the plan")
         if r["plan"].get("suites") or r["plan"].get("adapter"):
             problems = suites.preflight(r["plan"], files)
             require(not problems, "QA preflight: " + " | ".join(problems))

@@ -249,7 +249,7 @@ def main():
     local.register(commands)
 
     exchange.register(commands)
-    from hub import lifecycle, brief, regression, connections, orchestrator, delegate, metering
+    from hub import lifecycle, brief, regression, connections, orchestrator, delegate, metering, ruleset
     delegate.register(commands)
     metering.register(commands)
     orchestrator.register(commands)
@@ -260,6 +260,7 @@ def main():
     commands.add_parser("rules").add_argument("rule",nargs="?")
     commands.add_parser("inspect").add_argument("--run")
     commands.add_parser("skills")
+    ruleset.register(commands)
     commands.add_parser("doctor").add_argument("--run")
     recovery = commands.add_parser("recover")
     recovery.add_argument("title")
@@ -335,6 +336,8 @@ def main():
         rules=registry()
         require(not args.rule or args.rule in rules,"Unknown rule ID")
         return print(json.dumps(dict(version=VERSION,rules={args.rule:rules[args.rule]} if args.rule else rules)))
+    if args.command=="ruleset":
+        return print(json.dumps(ruleset.execute(folder,args),ensure_ascii=False,separators=(",",":")))
     if args.command=="project-map":
         from hub.intelligence import project_map
         return print(json.dumps(project_map(engine,project,args.path),ensure_ascii=False))
@@ -414,6 +417,8 @@ def main():
                       step=result["step"],ready=result["ready"],reports=result["reports"],
                       task=task,lease=result["tasks"][task]["lease"] if task else None,
                       verdict=result.get("qa",{}).get("verdict"))
+        if args.command=="start" and (note:=ruleset.pointer(ruleset.active(folder))):
+            result["project_rules"]=note
     print(
         json.dumps(
             result,

@@ -65,6 +65,8 @@ D submit ID reads one JSON object on stdin, no shell interpolation:
    a discovery field, keep legacy and contract citations separate. Resolve dynamic edges one by one.
    In indirect, group unrelated siblings by folder ("app/Services/**": "unrelated: reason").
    List transitive callers individually.
+   If start or brief returns project_rules, run D ruleset show --path FILE once for each file you will
+   change. They add to the shared rules. Put an approved exception in maintenance under the rule ID.
 4. Submit plan. Cover each criterion with the applicable negative, boundary, retry and regression
    cases, one outcome per AC. D rules RULE_ID explains one rule. Lock regions, forbidden behavior, dependencies, shared task
    resources (read/write, conflicting tasks ordered by needs) and runner image. Keep

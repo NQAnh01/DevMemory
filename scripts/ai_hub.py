@@ -135,6 +135,8 @@ def items(agent):
         if HOME in CLAUDE_SKILLS.parents:
             for skill in sorted((BUNDLE / "claude").glob("*/SKILL.md")):
                 yield skill.parent, CLAUDE_SKILLS / skill.parent.name
+        for source in sorted((HUB / "rules" / "projects").glob("*.yaml")):
+            yield source, LOCAL / "rules" / source.name
         yield BUNDLE / "devagent", LOCAL / "bin" / "devagent"
         yield BUNDLE / "run.py", LOCAL / "runtime" / "run.py"
         yield BUNDLE / "hub", LOCAL / "runtime" / "hub"

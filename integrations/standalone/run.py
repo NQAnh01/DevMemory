@@ -232,6 +232,7 @@ def main():
     connections.register(commands)
     lifecycle.register(commands)
     brief.register(commands)
+    commands.add_parser("rules").add_argument("rule",nargs="?")
     commands.add_parser("doctor").add_argument("--run")
     recovery = commands.add_parser("recover")
     recovery.add_argument("title")
@@ -289,6 +290,16 @@ def main():
         if code:=outcome(result):
             sys.exit(code)
         return
+    if args.command=="rules":
+        from hub.maintenance import registry,VERSION
+        rules=registry()
+        require(not args.rule or args.rule in rules,"Unknown rule ID")
+        return print(json.dumps(dict(version=VERSION,rules={args.rule:rules[args.rule]} if args.rule else rules)))
+    if args.command=="project-map":
+        from hub.intelligence import project_map
+        return print(json.dumps(project_map(engine,project,args.path),ensure_ascii=False))
+    if args.command=="tokens":
+        return print(json.dumps(brief.tokens(engine,project,args.run)))
     if args.command=="tasks":
         return print(json.dumps(brief.active(engine,project),ensure_ascii=False))
     if args.command in ("brief","continue"):

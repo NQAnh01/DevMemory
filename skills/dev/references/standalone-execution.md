@@ -25,7 +25,7 @@ work, duplicate submit, reset billing, supply consent or invoke a direct CLI. Hu
 
 ## Phase 3
 
-Use the managed QA runner via --auto-qa or D qa ID VERSION once. Check baseline_evidence, the candidate and every case. A blocked case cannot pass. Interrupted local writes require human inspection and D local reconcile-write ID VERSION. No agent edits. Inspect LEGACY_IMPACT.md, QA_REPORT.md and stdout.log from the
+Use the managed QA runner via --auto-qa or D qa ID VERSION once. Check baseline_evidence, the candidate and every case. A blocked case cannot pass. Interrupted local writes require human inspection and D local reconcile-write ID VERSION. No agent edits. Inspect RULE_AUDIT.md, LEGACY_IMPACT.md, QA_REPORT.md and stdout.log from the
 returned reports directory. Report each AC and TC in English, exact verdict, missing
 evidence, leftovers, audits, scope and limitations. On failure stop and propose D repair
 ID VERSION TASK to the user. No auto-repair. After a new candidate run the whole suite.

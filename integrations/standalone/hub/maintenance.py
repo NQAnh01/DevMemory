@@ -9,6 +9,62 @@ import tokenize
 from app.workflow.engine import require
 
 
+VERSION="3.10.5"
+RULES={
+    "R01":("gate","Require cited discovery before planning"),
+    "R02":("gate","Cover roots, callers, dependencies and rule files"),
+    "R03":("review","Resolve unknowns, contradictions and dynamic links"),
+    "R04":("gate","Answer the entire open frontier together"),
+    "R05":("gate","Reuse valid decisions and reject duplicate questions"),
+    "R06":("gate","Require a current human-approved package"),
+    "R07":("gate","Enforce approved files and regions"),
+    "R08":("review","Preserve legacy statements and verify behavior"),
+    "R09":("review","Separate unrelated findings from requested edits"),
+    "R10":("review","Reject unbound broad edits and refactors"),
+    "R11":("gate","Reject formatting churn"),
+    "R12":("approval","Require comment permission"),
+    "R13":("approval","Require permission for dependencies and imports"),
+    "R14":("approval","Review architecture changes"),
+    "R15":("gate","Limit local Git operations to the allowlist"),
+    "R16":("gate","Protect local work and baseline"),
+    "R17":("gate","Freeze existing tests and locked cases"),
+    "R18":("gate","Require complete evidence on the current candidate"),
+    "R19":("gate","Bind cases to approved acceptance criteria"),
+    "R20":("gate","Require consent for external sharing"),
+    "R21":("gate","Require verified zero cost"),
+    "R22":("gate","Separate QA and implementation"),
+    "R23":("review","Follow local module conventions"),
+    "R24":("approval","Preserve Eloquent access patterns"),
+    "R25":("approval","Preserve SQL access patterns"),
+    "R26":("review","Inventory compatible helpers before adding new ones"),
+    "R27":("review","Minimize changes to existing functions"),
+    "R28":("review","Compare isolated alternatives for shared callers"),
+    "R29":("approval","Review callable signatures"),
+    "R30":("approval","Review API response compatibility"),
+    "R31":("approval","Preserve transaction, queue, retry and effect boundaries"),
+    "R32":("approval","Ask before adding explanations"),
+    "R33":("gate","Require one English field block above a new migration class"),
+    "R34":("review","Match nearby declaration names"),
+    "R35":("review","Avoid unnecessary abstractions"),
+    "R36":("approval","Review UI changes against the approved scope"),
+}
+GUARDS={"comments":["R12","R32"],"imports":["R13"],"dependencies":["R13"],
+        "architecture":["R14","R35"],"signature":["R29"],"contract":["R30"],
+        "effects":["R31"],"database":["R31"],"access":["R24","R25"],"ui":["R36"],
+        "values":["R08"],"fallback":["R08"],"naming":["R34"],"reuse":["R26"],
+        "structure":["R09","R10","R27"]}
+
+
+def policy():
+    from .snapshot import digest
+    return digest([VERSION,RULES,GUARDS,SIGNALS,sorted(MANIFESTS),DECL.pattern,TOKENS.pattern])
+
+
+def registry():
+    return {key:dict(priority="P0" if key<="R22" else "P1",control=kind,rule=text)
+            for key,(kind,text) in RULES.items()}
+
+
 BRIEF = ("Match local patterns. Reuse compatible helpers. Preserve callers, contracts, effects, "
          "nulls and UI. Only approved edits. No cleanup, formatting or unapproved comments.")
 MANIFESTS = {"bun.lock", "bun.lockb", "gemfile", "gemfile.lock", "build.gradle", "pnpm-workspace.yaml", "composer.json", "composer.lock", "package.json", "package-lock.json",
@@ -29,7 +85,12 @@ SIGNALS["values"] += r"|(?<![=!<>])(?:===?|!==?)(?!=)|\b(?:empty|isset|array_fil
 SIGNALS["fallback"] += r"|\|\||\?\."
 SIGNALS["access"] += r"|\b[A-Z]\w*::(?:query|where|find|with)\s*\("
 SIGNALS["architecture"] += r"|\b(?:abstract\s+class|class\s+\w*(?:Helper|Manager|Provider|Builder|Facade))\b"
-KINDS = set(SIGNALS) | {"comments","dependencies","signature","ui","imports"}
+SIGNALS["effects"]+=r"|\b(?:dispatchAfterResponse|dispatchNow|dispatchIf|afterCommit|onQueue|onConnection|retryUntil|backoff|release|delay|tries|timeout|retry|ShouldQueue|notifyNow|sendNow|enqueue|emitTo)\b"
+SIGNALS["database"]+=r"|\b(?:beginTransaction|commit|rollBack|transaction|lockForUpdate|sharedLock|withoutEvents|savepoint|transactionLevel)\b"
+SIGNALS["contract"]+=r"|\b(?:setStatusCode|withHeaders|setHeader|json_encode|responseCode|statusText|JsonSerializable|middleware)\b"
+SIGNALS["architecture"]+=r"|\b(?:extends|implements|singleton|bind|mixin|namespace)\b"
+SIGNALS["access"]+=r"|\b(?:DB::(?:statement|insert|update|delete|connection)|joinRaw|orderByRaw|[A-Z]\w*::(?:where\w+|findOrFail|firstOrFail))\b"
+KINDS = {"structure","naming","reuse"} | set(SIGNALS) | {"comments","dependencies","signature","ui","imports"}
 DECL = re.compile(r"\b(?:function|def)\s+&?\s*(\w+)\s*\([^)]*\)(?:[ \t]*(?:->|:)[ \t]*[?\w|]+(?=\s*[:{;]))?")
 TOKENS = re.compile(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\x60(?:\\.|[^\x60\\])*\x60|(?P<comment>/\*[\s\S]*?\*/|<!--.*?-->|//[^\n]*|\#(?!\[)[^\n]*)""",re.S)
 
@@ -83,7 +144,13 @@ def migration_header(text,notes):
             "Expected an English field block above migration class")
     require(not re.search(r"\$table\s*->\s*\w+\s*\(\s*\$",text),
             "Dynamic migration fields require explicit declarations")
-    for field in re.findall(r"""\$table\s*->\s*(?!(?:index|unique|foreign|primary|drop\w*|rename\w*)\b)\w+\s*\(\s*['"]([\w]+)['"]""",text):
+    implicit={"id":["id"],"timestamps":["created_at","updated_at"],"timestampsTz":["created_at","updated_at"],
+              "nullableTimestamps":["created_at","updated_at"],"rememberToken":["remember_token"],
+              "softDeletes":["deleted_at"],"softDeletesTz":["deleted_at"],"uuid":["uuid"],"ulid":["ulid"]}
+    fields={field for method in re.findall(r"\$table\s*->\s*(\w+)\s*\(\s*\)",text)
+            for field in implicit.get(method,[])}
+    fields.update(re.findall(r"""\$table\s*->\s*(?!(?:index|unique|foreign|primary|drop\w*|rename\w*)\b)\w+\s*\(\s*['"]([\w]+)['"]""",text))
+    for field in sorted(fields):
         require(len(re.findall(r"\b"+re.escape(field)+r"\b\s*[-:–]\s*[A-Za-z][^\n*]{4,}",body))==1,"Missing field in migration header: "+field)
 
 
@@ -114,6 +181,34 @@ def signals(path,before,after):
                 re.search(r"<[a-zA-Z]|\b(?:loading|pagination|disabled|permission|validate)\b",line)
                 for line in left+right):
             flags.add("ui")
+    if path.lower().endswith((".vue",".jsx",".tsx")) and re.search(r"<[a-zA-Z]",after) and not before:
+        flags.add("ui")
+    if path.lower().endswith((".css",".scss",".sass",".less",".html",".blade.php")) and before!=after:
+        flags.add("ui")
+    if path.lower().endswith((".vue",".jsx",".tsx")):
+        markup=r"(?is)<(?:template|style)\b.*?</(?:template|style)\s*>"
+        if re.findall(markup,before)!=re.findall(markup,after):
+            flags.add("ui")
+        if any(re.search(r"\b(?:v-if|v-show|v-model|v-bind|readonly|hidden|aria-\w+|className)\b",s)
+               for s in set(old).symmetric_difference(new)):
+            flags.add("ui")
+    if before and path.lower().endswith((".js",".ts",".vue",".jsx",".tsx")):
+        arrow=r"(?m)\b(?:let|const|var)\s+\w+\s*=\s*(?:async\s*)?\w+\s*=>"
+        if Counter(re.findall(arrow,before))-Counter(re.findall(arrow,after)):
+            flags.add("signature")
+    if before:
+        signature=r"(?m)^[ \t]*(?:(?:public|protected|private|export|static|async|final|abstract)\s+)*(?:function\s+&?\w+|(?:const|let|var)\s+\w+\s*=\s*(?:async\s*)?)\s*\([^)]*\)\s*(?::\s*[\w\\?|&]+)?"
+        if Counter(re.findall(signature,before))-Counter(re.findall(signature,after)):
+            flags.add("signature")
+        removed=Counter(comments(path,before))-Counter(comments(path,after))
+        if removed:
+            flags.add("comments")
+    if not before and path.endswith(".py"):
+        try:
+            if any(isinstance(node,(ast.Import,ast.ImportFrom)) for node in ast.walk(ast.parse(after))):
+                flags.add("imports")
+        except SyntaxError as error:
+            raise ValueError("Invalid Python candidate") from error
     if before and re.findall(r"(?m)^\s*(?:use|import|from)\s+[^\n]+",before) != re.findall(
             r"(?m)^\s*(?:use|import|from)\s+[^\n]+",after):
         flags.add("imports")
@@ -158,26 +253,146 @@ def conventions(files,paths):
                 helpers=sorted(helpers)[:20])
 
 
+def naming(names):
+    styles=Counter("snake" if "_" in name.strip("_") else "camel" for name in names
+                   if "_" in name.strip("_") or re.search(r"[a-z][A-Z]",name))
+    return next(iter(styles)) if len(styles)==1 else "mixed" if styles else "unknown"
+
+
+def local_profile(files,path,profile):
+    before=files[path][0].decode() if path in files else ""
+    nearby=(profile or {}).get("modules",{}).get(str(PurePosixPath(path).parent),{})
+    local=conventions(files,[path])
+    access=local["access"]
+    if access=="unknown":
+        access=nearby.get("access","unknown")
+    if access=="unknown":
+        access=(profile or {}).get("access","unknown")
+    style=naming(DECL.findall(before))
+    if style=="unknown":
+        style=nearby.get("naming","unknown")
+    return access,style
+
+
+def plan_profile(files,inputs,paths):
+    profile=conventions(files,inputs)
+    modules={}
+    for folder in sorted({str(PurePosixPath(p).parent) for p in paths}):
+        neighbors=[p for p in inputs if str(PurePosixPath(p).parent)==folder]
+        sample=conventions(files,neighbors)
+        modules[folder]=dict(access=sample["access"],naming=naming(sample["helpers"]))
+    profile["modules"]=modules
+    return profile
+
+
+def method_access(path,before,hunks):
+    if not path.endswith(".php") or not before:
+        return "unknown"
+    starts=[n for n,line in enumerate(before.splitlines(),1) if DECL.search(line)]
+    styles=set()
+    lines=before.splitlines()
+    for start,removed,_,_ in hunks:
+        enclosing=[n for n in starts if n<=start]
+        if not enclosing:
+            continue
+        first=enclosing[-1]
+        last=next((n for n in starts if n>first),len(lines)+1)
+        if start+removed>last:
+            continue
+        body="\n".join(lines[first-1:last-1])
+        styles.add(conventions({path:(body.encode(),420)},[path])["access"])
+    return next(iter(styles)) if len(styles)==1 else "unknown"
+
+
+def minimal(path,before,text,hunks,profile,files):
+    existing=DECL.findall(before)
+    introduced=list((Counter(DECL.findall(text))-Counter(existing)).elements())
+    access,style=local_profile(files,path,profile)
+    method=method_access(path,before,hunks)
+    if method in ("sql","eloquent"):
+        access=method
+    flags=set()
+    if style in ("snake","camel") and any(naming([n]) not in ("unknown",style) for n in introduced):
+        flags.add("naming")
+    if set(introduced).intersection((profile or {}).get("helpers",[])):
+        flags.add("reuse")
+    if before and (len(introduced)>1 or len(existing)>len(DECL.findall(text))):
+        flags.add("structure")
+    changed=sum(max(b,d) for a,b,c,d in hunks)
+    return flags,dict(lines=changed,local_access=access,naming=style,added_functions=sorted(introduced)[:12])
+
+
 def inspect(files,changes,permissions,tests=(),profile=None):
     validate(files,changes,{p:v for p,v in permissions.items() if p in changes})
     results={}
     for path,text in changes.items():
         before=files[path][0].decode() if path in files else ""
         flags,hunks=signals(path,before,text)
+        extra,metrics=minimal(path,before,text,hunks,profile,files)
+        if path not in tests and not migration(path):
+            flags.update(extra)
         allowed=permissions.get(path,{})
         if "dependencies" in allowed:
             flags.add("dependencies")
         guarded=flags if path in files else flags & {"comments","architecture","dependencies","fallback"}
-        guarded |= flags & {"imports","contract"}
+        if "architecture" in guarded and (path in tests or migration(path)):
+            base=r"\\?(?:PHPUnit\\Framework\\|Tests\\)?TestCase" if path in tests else r"\\?(?:Illuminate\\Database\\Migrations\\)?Migration"
+            rest=re.sub(r"\bextends\s+"+base+r"\b","",text,count=1)
+            if path in tests:
+                rest=re.sub(r"(?m)^\s*namespace\s+Tests(?:\\\w+)*\s*;","",rest,count=1)
+            if not re.search(SIGNALS["architecture"],rest,re.I):
+                guarded.discard("architecture")
+        guarded |= flags & {"imports","contract","naming","reuse","structure","ui"}
         if path not in files and not migration(path) and not (path in tests and re.fullmatch(r"tests/(?:\w+/)*\w+Test\.php",path)):
             guarded=guarded | (flags & {"database","effects"})
-        if "access" in flags and profile and profile["access"] in ("sql","eloquent"):
+        if "access" in flags and metrics["local_access"] in ("sql","eloquent"):
             style=conventions({path:(text.encode(),420)},[path])["access"]
-            if style not in ("unknown",profile["access"]):
+            if style not in ("unknown",metrics["local_access"]):
                 guarded.add("access")
-        require(not guarded-set(allowed),"Phase 1 permission required for "+path+": "+", ".join(sorted(guarded-set(allowed))))
-        results[path]=dict(hunks=hunks,signals=sorted(flags),permissions=sorted(allowed))
+        denied=guarded-set(allowed)
+        ids=sorted({rule for kind in denied for rule in GUARDS[kind]})
+        require(not denied,"Phase 1 permission required for "+path+": "+", ".join(sorted(denied))+" "+" ".join(ids))
+        results[path]=dict(hunks=hunks,signals=sorted(flags),permissions=sorted(allowed),metrics=metrics)
     return results
+
+
+def protect(invariants,files,proposed):
+    for key,proof in invariants.items():
+        path=proof["file"]
+        src=files[path][0].decode().splitlines()
+        dst=proposed[path][0].decode().splitlines()
+        index=proof["line"]-1
+        require(0<=index<len(src) and src[index].strip()==proof["quote"],"R08 stale legacy citation")
+        if src!=dst:
+            require(src.count(src[index])==dst.count(src[index]) and any(
+                a<=index<a+length for a,b,length in SequenceMatcher(None,src,dst,autojunk=False).get_matching_blocks()),
+                "R08 Legacy invariant removed or moved: "+key)
+
+
+def audit(r,details):
+    plan=r.get("plan",{})
+    native=r.get("native_report",{})
+    qa=r.get("qa",{})
+    rows=["# Rule audit "+VERSION,"Run "+r["id"],"Policy "+str(plan.get("rule_set","Native observation only")),
+          "Static controls do not establish business correctness. Check each listed hunk against the approved AC.",
+          "QA "+str(qa.get("verdict","NOT RUN")),"## Scope and reuse"]
+    for key,task in r.get("tasks",{}).items():
+        rows.append(key+" · "+", ".join(task["criteria"])+" · "+", ".join(task["paths"]))
+    for path,reason in sorted(plan.get("alternatives",{}).items()):
+        rows.append("R28 "+path+" · "+reason)
+    for path,item in sorted(details.items()):
+        rows.append(path+" · "+str(item.get("metrics",{}))+" · "+str(item.get("hunks",[])))
+    rows.append("## Legacy invariants")
+    for ac,proof in plan.get("invariants",{}).items():
+        tests=[case["id"] for case in r.get("cases",[]) if case["ac"]==ac and case["category"]=="regression"]
+        verdicts=[key+" "+qa.get("results",{}).get(key,{}).get("status","NOT RUN") for key in tests]
+        rows.append(ac+" · "+proof["file"]+"#"+str(proof["line"])+" · "+(", ".join(verdicts) or "NOT RUN"))
+    rows.append("## Controls and review obligations")
+    for key,(kind,label) in RULES.items():
+        hits=[p for p,info in details.items() if any(key in GUARDS[k] for k in info.get("signals",[]))]
+        rows.append(key+" · "+kind+" · "+label+" · "+(", ".join(hits) if hits else "No specific signal recorded"))
+    rows.extend(native.get("scope_errors",[]))
+    return "\n\n".join(rows)+"\n"
 
 
 def report(r,details,files):

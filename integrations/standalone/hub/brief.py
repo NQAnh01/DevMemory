@@ -1,5 +1,6 @@
 """Advisory task context. Never used as a gate, approval or QA evidence."""
 from contextlib import closing
+from base64 import urlsafe_b64encode
 import json
 import re
 
@@ -22,6 +23,9 @@ def register(commands):
     part.add_argument("--since")
     part.add_argument("--full",action="store_true")
     part.add_argument("--page", type=int, default=1)
+    part.add_argument("--target",type=int)
+    commands.add_parser("project-map").add_argument("--path")
+    commands.add_parser("tokens").add_argument("run")
     commands.add_parser("tasks")
     for name in ("check","watch"):
         commands.add_parser(name).add_argument("run",nargs="?")
@@ -131,13 +135,15 @@ def search(db, project, run, files, args):
                 scope="Source hints only. Expand partial results and verify dependencies.")
 
 
-def budget(result,profile,phase):
+def budget(result,profile,phase,target=None):
     from app.workflow.engine import packet_tokens
     limit={"eco":900,"balanced":1800,"deep":4200}[profile]
     if phase=="execute":
         limit=limit*3//4
     elif phase=="verify":
         limit=limit*2//3
+    if target is not None:
+        limit=min(limit,target)
     if packet_tokens(result)<=limit:
         return
     result["target_tokens"]=limit
@@ -154,6 +160,59 @@ def budget(result,profile,phase):
         row["truncated"]=True
     if packet_tokens(result)>limit:
         result["over_budget"]="Retained task state and warnings"
+
+
+def delta(db,result,project,args):
+    db.execute("""CREATE TABLE IF NOT EXISTS brief_receipts(
+        project TEXT,cursor TEXT,scope TEXT,fields TEXT,PRIMARY KEY(project,cursor))""")
+    scope=digest(["395",result["id"],args.profile,args.path,args.find,args.line,args.page,getattr(args,"target",None)])
+    allowed=("excerpts","tasks","acceptance","reports","peers","scope","title","mode","execution","profile")
+    fields={k:digest(v) for k,v in result.items() if k in allowed and v
+            and (k!="excerpts" or all("text" in row for row in v))}
+    fields["_rows"]=[digest(row) if "text" in row else None for row in result.get("excerpts",[])]
+    previous=db.execute("SELECT fields FROM brief_receipts WHERE project=? AND cursor=? AND scope=?",
+                        (project,args.since,scope)).fetchone()
+    db.execute("INSERT OR REPLACE INTO brief_receipts VALUES(?,?,?,?)",
+               (project,result["cursor"],scope,json.dumps(fields)))
+    db.execute("""DELETE FROM brief_receipts WHERE project=? AND rowid NOT IN
+        (SELECT rowid FROM brief_receipts WHERE project=? ORDER BY rowid DESC LIMIT 128)""",(project,project))
+    if previous:
+        original=result.copy()
+        original["excerpts"]=list(result.get("excerpts",[]))
+        old=json.loads(previous[0])
+        reused=[k for k,v in fields.items() if k!="_rows" and old.get(k)==v]
+        if "excerpts" not in reused and old.get("excerpts") and result.get("excerpts"):
+            unchanged=old.get("_rows",[])
+            for n,row in enumerate(result["excerpts"]):
+                if "text" in row and digest(row) in unchanged:
+                    result["excerpts"][n]={"reuse_excerpt":unchanged.index(digest(row))}
+        if reused:
+            for k in reused:
+                del result[k]
+            result["reuse_from_since"]=reused
+        from app.workflow.engine import packet_tokens
+        if "matches" not in original:
+            original.pop("excerpts",None)
+        if packet_tokens(result)>=packet_tokens(original):
+            result.clear()
+            result.update(original)
+
+
+def usage_table(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS brief_usage(
+        project TEXT,run TEXT,phase TEXT,requests INTEGER,tokens INTEGER,reference INTEGER,
+        unchanged INTEGER,delta INTEGER,PRIMARY KEY(project,run,phase))""")
+
+
+def tokens(engine,project,run):
+    engine.read(project,run)
+    with closing(engine.connect()) as db,db:
+        usage_table(db)
+        rows=db.execute("""SELECT phase,requests,tokens,reference,unchanged,delta FROM brief_usage
+            WHERE project=? AND run=? ORDER BY phase""",(project,run)).fetchall()
+    return dict(run=run,unit="cl100k local brief JSON only",provider_usage="unknown",
+                phases={phase:dict(requests=n,tokens=t,without_cursor=ref,saved=ref-t,
+                                   unchanged=u,delta=d) for phase,n,t,ref,u,d in rows})
 
 
 def build(engine, project, args):
@@ -180,18 +239,37 @@ def build(engine, project, args):
         from . import intelligence
         details.update(intelligence.hints(db,project,r,manifest,files,details,args))
         full=getattr(args,"full",False)
-        cursor = digest([project,run,r["version"],current,full,args.profile,args.find,args.path,args.line,args.page,details])
+        from app.workflow.engine import packet_tokens
+        target=getattr(args,"target",None)
+        require(target is None or (not full and 300<=target<=4200),"Use a target of 300 to 4200 without --full")
+        from .scheduler import wave
+        from .factory import current_rules
+        stale_rules=bool(plan and result["execution"]=="managed" and not current_rules(plan))
+        if stale_rules:
+            result.update(approval=False,next="inspect prior rules and reopen Phase 1 before execution")
+        if phase=="execute" and result["execution"]=="managed":
+            r["ready"]=wave(db,project,r,result["baseline_changed"] or stale_rules)
+        cursor = digest(["3.10.5",stale_rules,r["ready"],target,project,run,r["version"],current,full,args.profile,args.find,args.path,args.line,args.page,details])
+        cursor="c"+urlsafe_b64encode(bytes.fromhex(cursor)).decode("ascii").rstrip("=")
         result.update(cursor=cursor)
+        result.update(details,decisions={k:[v.get("topic"),v["answer"]] for k,v in r["decisions"].items()},
+                      frontier=list(r["frontier"]),pending=list(r.get("pending_topics",{})),
+                      tasks={k:v["state"] for k,v in r["tasks"].items()},ready=r["ready"],
+                      acceptance=list(plan.get("ac",{})),qa=r.get("qa",{}).get("verdict"))
+        if not full:
+            budget(result,args.profile,phase,target)
+        reference=packet_tokens(result)
         if args.since==cursor:
             result={k:result[k] for k in ("id","version","phase","state","cursor","baseline_changed","next")}
             result["unchanged"]=True
-        else:
-            result.update(details,decisions={k:[v.get("topic"),v["answer"]] for k,v in r["decisions"].items()},
-                          frontier=list(r["frontier"]),pending=list(r.get("pending_topics",{})),
-                          tasks={k:v["state"] for k,v in r["tasks"].items()},ready=r["ready"],
-                          acceptance=list(plan.get("ac",{})),qa=r.get("qa",{}).get("verdict"))
-            if not full:
-                budget(result,args.profile,phase)
+        elif not full:
+            delta(db,result,project,args)
+        usage_table(db)
+        db.execute("""INSERT INTO brief_usage VALUES(?,?,?,1,?,?,?,?)
+            ON CONFLICT(project,run,phase) DO UPDATE SET requests=requests+1,tokens=tokens+excluded.tokens,
+            reference=reference+excluded.reference,unchanged=unchanged+excluded.unchanged,delta=delta+excluded.delta""",
+            (project,run,phase,packet_tokens(result),reference,int("unchanged" in result),
+             int("reuse_from_since" in result or any("reuse_excerpt" in x for x in result.get("excerpts",[])))))
         require(engine.get(db,project,run)["version"]==r["version"], "Run changed, retry")
         engine.record(db,project,phase,"brief",{k:v for k,v in vars(args).items() if k!="root"},result)
     return result

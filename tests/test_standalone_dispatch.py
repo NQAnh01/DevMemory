@@ -19,7 +19,7 @@ def job(tmp_path,monkeypatch):
     return fixture(tmp_path,monkeypatch)
 
 
-def fixture(tmp_path,monkeypatch,name="project",split=False):
+def fixture(tmp_path,monkeypatch,name="project",split=False,access=None):
     monkeypatch.setenv("HOME",str(tmp_path))
     monkeypatch.setattr(factory,"confirm",lambda *a:None)
     state=tmp_path/".devagent"
@@ -75,6 +75,9 @@ def fixture(tmp_path,monkeypatch,name="project",split=False):
         plan["tasks"].append(dict(id="B",goal="secondary",needs=[],regions={"other.py":[1,1]},
                                   criteria=["AC-2"]))
         plan["dispatch"]["B"]="frontend"
+    if access:
+        for task in plan["tasks"]:
+            task["resources"]={"db:stock":access}
     send("share")
     send("context",**context)
     send("plan",**plan)
@@ -247,7 +250,8 @@ def test_no_model_or_charge_substitution():
 
 
 @pytest.mark.parametrize("bad",["enabled","missing","null","zero","stale","other"])
-def test_antigravity_overage(job,bad):
+@pytest.mark.parametrize("adaptive",[False,True])
+def test_antigravity_overage(job,bad,adaptive):
     e=job.evidence
     if bad=="missing":
         del e["useG1Credits"]
@@ -258,7 +262,7 @@ def test_antigravity_overage(job,bad):
     else:
         e["useG1Credits"]={"enabled":True,"zero":0,"null":None}[bad]
     with pytest.raises(ValueError,match="overage"):
-        job.execute()
+        job.execute(adaptive=adaptive)
     assert not job.attempts
 
 
@@ -392,12 +396,14 @@ def test_early_rejection_visible_in_history(job):
     assert job.lease.encode() not in raw and not job.attempts
 
 
-def test_shared_pool_wait_and_resume(tmp_path,monkeypatch):
-    a=fixture(tmp_path,monkeypatch,"client")
-    b=fixture(tmp_path,monkeypatch,"api")
+@pytest.mark.parametrize("resource",[False,True])
+def test_shared_pool_wait_and_resume(tmp_path,monkeypatch,resource):
+    a=fixture(tmp_path,monkeypatch,"client",access="write" if resource else None)
+    b=fixture(tmp_path,monkeypatch,"api",access="read" if resource else None)
     a.route[:]=["codex"]
     b.route[:]=["opencode"]
-    b.profiles["opencode"]["pool"]="codex"
+    if not resource:
+        b.profiles["opencode"]["pool"]="codex"
     monkeypatch.setattr(workers,"policy",lambda:dict(codex=a.profiles["codex"],opencode=b.profiles["opencode"]))
     started=Event()
     end=Event()
@@ -411,7 +417,7 @@ def test_shared_pool_wait_and_resume(tmp_path,monkeypatch):
         try:
             assert started.wait(5)
             status=b.execute()
-            assert status["reason"]=="Quota pool busy"
+            assert status["reason"]==("Shared resource busy" if resource else "Quota pool busy")
             assert status["holder"]==a.execute("dispatch-status")[0]["job"]
         finally:
             end.set()
@@ -477,3 +483,101 @@ def test_worker_cannot_comment_even_with_exact_scope(job):
     assert result["state"]=="SUBMITTED"
     if os.getenv("DEVAGENT_QA_IMAGE"):
         assert result["qa"]=="PASS"
+
+
+def test_resource_dependencies(tmp_path,monkeypatch):
+    with pytest.raises(ValueError,match="Shared resource requires dependency"):
+        fixture(tmp_path,monkeypatch,"writers",True,"write")
+    fixture(tmp_path,monkeypatch,"readers",True,"read")
+
+
+def test_adaptive_pool(job):
+    j=job
+    hub=router.Hub(j.state,j.project)
+    with hub.db() as db:
+        router.init(db)
+        db.execute("INSERT INTO cli_pools VALUES(?,?,?)",("codex","quota",int(time.time())+60))
+    states=j.execute("routes")["availability"]
+    assert states["codex"]["state"]==states["alias"]["state"]=="COOLDOWN"
+    assert states["antigravity"]["quota"]=="unknown"
+    j.outcomes[:]=["ok"]
+    assert j.execute(adaptive=True)["state"]=="SUBMITTED"
+    assert [x[0] for x in j.attempts]==["antigravity"]
+    assert j.execute("routes")["availability"]["antigravity"]["submitted"]
+
+
+def test_runner_releases_writer_lock(job,monkeypatch):
+    j=job
+    monkeypatch.delenv("DEVAGENT_QA_IMAGE",raising=False)
+    j.outcomes[:]=["ok"]
+    receipt=j.execute()
+    original=factory.transition
+    def probe(r,action,*args):
+        if action=="qa":
+            with j.engine.connect() as db:
+                db.execute("PRAGMA busy_timeout=1")
+                db.execute("BEGIN IMMEDIATE")
+                db.rollback()
+            with pytest.raises(ValueError,match="Worker still active"):
+                j.engine.apply(j.project,"local-agent","reconcile",j.run,receipt["version"])
+            raise RuntimeError("runner interrupted")
+        return original(r,action,*args)
+    monkeypatch.setattr(factory,"transition",probe)
+    with pytest.raises(RuntimeError,match="runner interrupted"):
+        j.engine.apply(j.project,"qa-runner","qa",j.run,receipt["version"])
+    with pytest.raises(ValueError,match="interrupted QA"):
+        j.engine.apply(j.project,"qa-runner","qa",j.run,receipt["version"])
+
+
+def test_derived_reservations():
+    from types import SimpleNamespace
+    files={"A.php":(b"DB::table('inventory');",420),"B.php":(b"DB::update('update inventory set available=0');",420)}
+    items=[SimpleNamespace(id=k,regions={k+".php":[1,1]},resources={},replacements={},needs=[]) for k in "AB"]
+    tasks={t.id:dict(paths=list(t.regions)) for t in items}
+    plan=SimpleNamespace(tasks=items)
+    with pytest.raises(ValueError,match="Add dependency"):
+        router.scheduler.derive(plan,tasks,files,{})
+    items[1].needs=["A"]
+    router.scheduler.derive(plan,tasks,files,{})
+    assert tasks["A"]["resources"]==tasks["B"]["resources"]=={"db:inventory":"write"}
+    items[1].needs=[]
+    items[1].resources={}
+    with pytest.raises(ValueError,match="Add dependency"):
+        router.scheduler.derive(plan,tasks,{},{"B.php":["A.php"]})
+
+
+def test_quota_prediction_no_call(job):
+    hub=router.Hub(job.state,job.project)
+    until=int(time.time())+300
+    with hub.db() as db:
+        router.init(db)
+        db.executemany("INSERT INTO cli_pools VALUES(?,?,?)",[(key,"quota",until+i) for i,key in enumerate(("codex","antigravity","opencode"))])
+    row=job.execute(adaptive=True)
+    assert row["capacity"]=="WAITING_QUOTA" and row["retry_at"]==until and not job.attempts
+
+
+def test_adaptive_history(job):
+    hub=router.Hub(job.state,job.project)
+    with hub.db() as db:
+        router.init(db)
+        call=db.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,'cli:quota',NULL,NULL,0,NULL)",
+            (job.project,job.run,"A","backend","cli:codex","free/model",int(time.time()))).lastrowid
+        db.execute("INSERT INTO cli_attempts VALUES(?,?,?,?,?,NULL,'quota',NULL)",(call,"past","receipt","codex","codex"))
+    args=Namespace(run=job.run,task="A",version=job.row["version"],adaptive=True,auto_qa=False)
+    grant=router.prepare(job.engine,hub,args,job.request)
+    assert grant["order"][0]=="antigravity" and not job.attempts
+    args.adaptive=False
+    assert router.prepare(job.engine,hub,args,job.request)["order"]==job.route
+
+
+def test_managed_wave_respects_lease_and_drift(tmp_path,monkeypatch):
+    from integrations.standalone.hub import brief
+    j=fixture(tmp_path,monkeypatch,split=True)
+    args=Namespace(run=j.run,path=None,line=None,profile="balanced",page=1,find=None,since=None)
+    first=brief.build(j.engine,j.project,args)
+    assert first["ready"]==["B"]
+    args.since=first["cursor"]
+    monkeypatch.setattr(router.scheduler.time,"time",lambda:j.row["tasks"]["A"]["until"]+1)
+    assert brief.build(j.engine,j.project,args)["ready"]==["A","B"]
+    (j.folder/"other.py").write_text("modified")
+    assert brief.build(j.engine,j.project,args)["ready"]==[]

@@ -9,7 +9,27 @@ from . import navigation
 from .snapshot import digest
 
 
-def index(db,project,files):
+def project_map(engine,project,path):
+    from contextlib import closing
+    from collections import Counter
+    manifest,files=navigation.snapshot(engine.folder)
+    require(path is None or (path in files and path.endswith(navigation.EXT)),"Expected visible source path")
+    stats=dict(reused=0,parsed=0,removed=0)
+    with closing(engine.connect()) as db,db:
+        records,graph=index(db,project,files,stats)
+    modules=Counter(p.split("/")[0] if "/" in p else "(root)" for p in records)
+    selected={path} if path else set(records)
+    if path:
+        selected,_=navigation.affected(files,selected,graph=graph)
+    signals=Counter(signal for p in selected for signal in (records.get(p) or {}).get("signals",[]))
+    result=dict(baseline=digest(manifest),sources=len(records),index=stats,modules=modules.most_common(20),
+                signals=dict(signals),unknown=len(selected.intersection(graph[1])),advisory=True)
+    if path:
+        result.update(impact=neighborhood(graph,{path}),scope_files=len(selected))
+    return result
+
+
+def index(db,project,files,stats=None):
     db.execute("""CREATE TABLE IF NOT EXISTS source_index(
         project TEXT,path TEXT,version TEXT,body TEXT,PRIMARY KEY(project,path))""")
     cached={p:(v,b) for p,v,b in db.execute(
@@ -18,13 +38,18 @@ def index(db,project,files):
     for path in sorted(files):
         if not path.endswith(navigation.EXT):
             continue
-        version=digest(["3.9",files.entries[path]])
+        version=digest(["3.9.5",files.entries[path]])
         old=cached.pop(path,None)
         if old and old[0]==version:
+            if stats is not None:
+                stats["reused"]+=1
             records[path]=json.loads(old[1])
             continue
+        if stats is not None:
+            stats["parsed"]+=1
         item=navigation.describe(path,files)
         if item:
+            item["resources"]={digest(key):mode for key,mode in item["resources"].items()}
             for kind in ("routes","calls"):
                 item[kind]=[[verb,digest(uri)] for verb,uri in item[kind]]
             try:
@@ -34,6 +59,8 @@ def index(db,project,files):
         records[path]=item
         db.execute("INSERT OR REPLACE INTO source_index VALUES(?,?,?,?)",
                    (project,path,version,json.dumps(item)))
+    if stats is not None:
+        stats["removed"]=len(cached)
     db.executemany("DELETE FROM source_index WHERE project=? AND path=?",
                    [(project,p) for p in cached])
     return records,navigation.resolve(records)
@@ -44,9 +71,26 @@ def neighborhood(graph,roots):
     callers={p for p,targets in edges.items() if roots.intersection(targets)}
     dependencies={p for root in roots for p in edges.get(root,())}
     selected=roots|callers|dependencies
-    return dict(callers=sorted(callers)[:12],dependencies=sorted(dependencies)[:12],
+    reverse={}
+    for caller,targets in edges.items():
+        for target in targets:
+            reverse.setdefault(target,set()).add(caller)
+    def closure(graph):
+        seen=set(roots)
+        todo=list(roots)
+        while todo:
+            for target in graph.get(todo.pop(),()):
+                if target not in seen:
+                    seen.add(target)
+                    todo.append(target)
+        return seen-selected
+    upstream=closure(reverse)
+    downstream=closure(edges)
+    selected.update(upstream,downstream)
+    return dict(indirect_callers=sorted(upstream)[:8],indirect_dependencies=sorted(downstream)[:8],
+                callers=sorted(callers)[:12],dependencies=sorted(dependencies)[:12],
                 unresolved=sorted(selected.intersection(unknown))[:12],
-                total=len(selected),partial=len(callers)>12 or len(dependencies)>12 or
+                total=len(selected),partial=len(upstream)>8 or len(downstream)>8 or len(callers)>12 or len(dependencies)>12 or
                 len(selected.intersection(unknown))>12)
 
 

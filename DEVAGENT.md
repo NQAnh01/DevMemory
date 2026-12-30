@@ -1,4 +1,4 @@
-# DevAgent Standalone 3.9
+# DevAgent Standalone 3.10.5
 
 DevAgent coordinates an IDE session, scoped proposals, isolated tests and manual review. The default Managed workflow keeps project edits separate from approval. Native mode lets the IDE write locally under a user-approved scope, with weaker enforcement. Neither requires a DevMemory server.
 
@@ -69,6 +69,21 @@ Review with `devagent review RUN VERSION TASK accept` or `reject`. The terminal 
 
 ### Maintenance safety
 
+Use `devagent rules R31` for one control or `devagent rules` for the complete R01–R36 registry. Keep the full list out of routine prompts. Read RULE_AUDIT.md beside the phase reports. It records the policy fingerprint, approved task-to-AC mapping, change metrics and available invariant results. A rule with no recorded signal still requires review. Native reports describe observed changes only.
+
+Managed approvals bind the rule version and fingerprint. After upgrading, check `devagent doctor --run RUN` before resuming. A legacy plan needs new gates. With the original baseline intact and workers released, submit the following body from a private file using `devagent submit RUN --file FILE` with the actual current version. The user confirms at the terminal.
+
+~~~json
+{"version":7,"action":"reopen","summary":"Revalidate under current rules","data":{"upgrade_rules":"3.10.5"}}
+~~~
+
+This preserves previous report versions, context and decisions. It clears current permissions, proposals and approvals. Revalidate context and submit a new plan. Do not invent a business conflict to upgrade. Resolve baseline drift separately. Closed runs remain historical.
+
+For a source with multiple external production callers, add an `alternatives` map keyed by approved file. Describe an isolated alternative, the tradeoffs and why the chosen change preserves other callers in at least 24 characters. Keep regression invariants for each affected caller. For existing files, split unrelated hunks into approved regions. A multi-line change within a region requires its exact replacement. Never split work to conceal an unrelated behavior change.
+
+Use the nearest PHP method where recognizable, then the file, scoped module and project sample to assess data access style. Inventory same-name helpers before adding functions. The scanner cannot decide whether two functions implement equivalent business logic. If reuse risks breaking existing callers, ask for an isolated implementation in Phase 1. Inspect implicit migration fields such as id, created_at and updated_at in the same single header.
+
+
 Use the [maintenance checklist](skills/dev/references/maintenance.md) for existing projects. Match the nearest comparable implementation, including Eloquent, Query Builder or SQL. Reuse compatible helpers. If changing a shared helper would affect unrelated callers, propose a separate implementation for the approved flow. A new project needs no existing precedent.
 
 By default, add no comments or docblocks. If a complex function needs one, request permission during discovery. A new Laravel migration is the exception. Put one English block immediately above its class, or above the anonymous class return, explaining each field once. Existing migrations remain immutable. The checker recognizes common Laravel field declarations and an English-like header. Reviewers must verify the actual meanings and language.
@@ -96,6 +111,7 @@ Each grant covers one category in one approved file, within the existing region 
 | signature, contract | Caller compatibility, argument defaults, return types, routes, response shape, messages and status |
 | effects, database | Mail, logs, notifications, job order, duplicate execution, locking, transactions and schema |
 | ui, values, fallback | UI behavior and copy, absent values, false, zero, empty data and error handling |
+| naming, reuse, structure | Naming differences, possible duplicate helpers and structural changes |
 | architecture, access | Additional abstraction layers and changes in the local data-access pattern |
 
 The runtime compares scoped text, detects selected syntax patterns and records hunk ranges. Existing code has stricter checks than new files. Legacy Impact Report lists observed signals, permission categories, baseline references when available and regression evidence. Its ranges are old start, old count, new start and new count. Static matches may be incomplete or conservative. Review dynamic callers, side effects, SQL semantics, permissions and visual changes manually. An empty signal list is not proof of equivalence.
@@ -181,6 +197,22 @@ The first brief or memory read builds a local, project-scoped SQLite index. Subs
 
 Use brief RUN --find SYMBOL to retrieve a relevant neighborhood and up to three historical features during discovery. Adjacent matches share one excerpt. The hits array preserves their line numbers. Eco, balanced and deep target 900, 1800 and 4200 JSON tokens in discovery. Execution targets three quarters and verification two thirds of those amounts. Warnings and decision state can exceed the target. Repeat with --full for the complete page, then --page N to inspect later matches. Reuse --since CURSOR only while retaining the earlier response. A cursor never carries approval.
 
+If an unrelated file changes, `reuse_from_since` lists identical fields to retain from the previous page. Apply the new drift warning and recheck the baseline before continuing. Drop the cursor when switching conversations or losing the prior result. The local receipt table keeps up to 128 fingerprints per project. Use `--full` without a cursor for a fresh page.
+
+For partial updates, replace each `{"reuse_excerpt":N}` with the zero-based excerpt from the previous reconstructed page. Keep warnings and decisions from the current response. Request a fresh page when the prior page is unavailable. Receipts store fingerprints only. No cursor grants permission to edit. Reuse never crosses a project or run.
+
+~~~bash
+devagent project-map
+devagent project-map --path app/Models/Order.php
+devagent brief RUN --find reserve --target 900
+devagent brief RUN --find reserve --target 900 --since CURSOR
+devagent tokens RUN
+~~~
+
+The project map reports index reuse, changed entries, module counts and local signals. Every invocation still verifies the manifest. The optional target of 300–4200 tokens can lower the phase budget. Mandatory context and warnings can exceed it. The token report compares compact brief JSON with the same response without a cursor using the local cl100k tokenizer. It excludes reasoning, tool overhead and provider billing.
+
+Static impact follows nested literal prefix groups, request objects, Vue component names, grouped PHP imports, controller strings, conventional resource routes, template URL parameters, fetch calls and external Vue scripts under common aliases. Confirm route prefixes, middleware, resource exceptions and dynamic bindings with source evidence. A possible match can still be unresolved. The scanner handles a subset of PHP and Vue syntax. Dynamic dispatch, aliases, conditional routes and SQL assembled at runtime require manual tracing. Verify candidate callers against the actual code.
+
 Memory checks approved evidence and flags stale dependencies. Facts are historical hints. A previous run's decisions do not become decisions on the current run. The same run retains its own decision state. Recheck changed source and resolve conflicts before approval.
 
 After a failed case passes on a different approved candidate in the same package, memory can show its case ID and evidence hash. The CLI never infers a root cause. An optional user annotation can be added locally after review.
@@ -244,6 +276,12 @@ devagent dispatch-resume RUN JOB
 ~~~
 
 The user confirms the exact prompt and destinations. Paired roots use hard routes. Up to two independent CLI workers can share one state directory. Use separate terminals and leases. Claim tasks in version order. Guided allows one task per run. Overlapping files, dependencies and shared quota pools constrain admission. Separate machines or HOME directories do not share locks.
+
+Declare logical dependencies in each Phase 1 plan task, for example `"resources":{"orders:stock":"write","orders:rates":"read"}`. Use matching lowercase keys across projects under the same state directory. Shared reads can overlap. A writer requires explicit `needs` on conflicting earlier tasks in the same plan. Concurrent dispatch across runs waits on a shared resource until the active worker exits. These reservations cover declared worker activity only. Existing tasks without declarations keep the previous file and pool checks.
+
+New plans infer conservative write reservations from literal table and queue names in touched PHP sources, their static dependencies and authorized replacements. Declare additional dynamic resources explicitly. Split oversized plans. Order linked tasks with `needs` before approval. Managed briefs suggest at most two eligible tasks, or one in guided mode. A suggestion still requires a fresh claim. QA releases the shared SQLite writer during execution and retains a per-run lock. Interrupted attempts require reconciliation.
+
+Use `devagent routes` to inspect local pool eligibility and any known retry time. Live quota is unknown. Add `--adaptive` to dispatch to prefer available pools and then rank the latest eight outcomes per pool and model within the last 128 local project attempts in 24 hours. The estimate uses (successful responses + 1) / (observations + 2). Recent matching submissions break ties before configured order. This heuristic cannot predict account balances. A WAITING_QUOTA capacity notice includes the earliest known retry time when available. Unknown reset times require inspection. Check dispatch-status for overdue active workers and recovery instructions. Never launch a replacement while the previous owner is uncertain. Submission does not certify QA. Configured order breaks ties and remains the default without the flag. Check the proposed order before confirming. Resuming keeps the confirmed order. Billing and policy checks still apply to every configured destination.
 
 A supported quota or login error can move to the next pool only after the previous worker is gone, no partial result exists and the grant still matches. Generic HTTP errors, unknown output, changed scope or uncertain billing stop execution. A WAITING job requires manual resume when capacity returns. After personally verifying quota or login, use `devagent pool-reset POOL` only when necessary. There is no background daemon.
 

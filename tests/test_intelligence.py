@@ -157,3 +157,127 @@ def test_ambiguous_contract(contracts):
         r["package"]=factory.package(r)
     with pytest.raises(ValueError):
         recovery.validate_pair(a,b)
+
+
+def test_delta_receipts(tmp_path):
+    root=tmp_path/"web"
+    root.mkdir()
+    (root/"a.php").write_text("reserve();\n"*25)
+    state=tmp_path/".devagent"
+    (state/"data").mkdir(parents=True)
+    e=factory.Factory(state,root)
+    project=recovery.identity(root)
+    run=e.apply(project,"local-agent","start",summary="stock",data={"mode":"dev"})["id"]
+    args=Namespace(run=run,path=None,line=None,profile="balanced",page=1,find="reserve",since=None)
+    args.since=brief.build(e,project,args)["cursor"]
+    (root/"b.php").write_text("something();")
+    row=brief.build(e,project,args)
+    assert row["baseline_changed"] and "excerpts" in row["reuse_from_since"] and "excerpts" not in row
+    args.full=True
+    assert brief.build(e,project,args)["excerpts"]
+    args.full=False
+    (root/"a.php").write_text("reserve(2);")
+    assert brief.build(e,project,args)["excerpts"][0]["text"]=="reserve(2);"
+    with e.connect() as db:
+        assert "reserve" not in str(db.execute("SELECT * FROM brief_receipts").fetchall())
+
+
+def test_php_vue_endpoints(tmp_path):
+    for name,src in {"app/Domain/Order.php":"<?php class Order {}",
+                     "app/Http/Controllers/CartController.php":r"use App\Domain\{Order as O, Other};",
+                     "routes/api.php":"Route::get('cart/{id}', 'CartController@show'); Route::apiResource('orders',OrderController::class);",
+                     "resources/js/cart.ts":"client.get(`/api/cart/${id}?fresh=1`)",
+                     "Panel.vue":"<script src='~/cart.ts'></script>",
+                     "delete.js":"fetch(`/api/orders/${id}`, {method: 'DELETE'})",
+                     "other.js":"api.post('/api/cart')"
+                     }.items():
+        p=tmp_path/name
+        p.parent.mkdir(exist_ok=True,parents=True)
+        p.write_text(src)
+    edges,unknown=navigation.graph(tmp_path)
+    assert edges["other.js"]==[] and "other.js" in unknown
+    assert edges["delete.js"]==["routes/api.php"] and "routes/api.php" in unknown
+    assert "Panel.vue" in navigation.impact(tmp_path,"app/Domain/Order.php")["dependents"]
+    db=sqlite3.connect(":memory:")
+    assert intelligence.index(db,"app",snapshot(tmp_path)[1])[1]==(edges,unknown)
+
+
+def test_partial_context_and_usage(tmp_path):
+    root=tmp_path/"site"
+    root.mkdir()
+    for i in range(3):
+        (root/f"part{i}.php").write_text(f"reserve({i});\n")
+    home=tmp_path/"home"
+    (home/"data").mkdir(parents=True)
+    e=factory.Factory(home,root)
+    project=recovery.identity(root)
+    run=e.apply(project,"local-agent","start",summary="inventory",data={"mode":"dev"})["id"]
+    args=Namespace(run=run,path=None,line=None,profile="balanced",page=1,find="reserve",since=None)
+    first=brief.build(e,project,args)
+    args.since=first["cursor"]
+    (root/"part1.php").write_text("reserve(99);")
+    delta=brief.build(e,project,args)
+    assert delta["excerpts"][0]=={"reuse_excerpt":0}
+    assert delta["excerpts"][1]["text"]=="reserve(99);" and delta["baseline_changed"]
+    assert delta["excerpts"][2]=={"reuse_excerpt":2}
+    args.since=delta["cursor"]
+    assert brief.build(e,project,args)["unchanged"]
+    totals=next(iter(brief.tokens(e,project,run)["phases"].values()))
+    assert totals["requests"]==3 and totals["saved"]>0 and totals["delta"]==totals["unchanged"]==1
+    args.target=300
+    assert "reuse_from_since" not in brief.build(e,project,args)
+    args.target=299
+    with pytest.raises(ValueError):
+        brief.build(e,project,args)
+
+
+def test_project_map_and_semantic_links(tmp_path):
+    root=tmp_path/"site"
+    home=tmp_path/"home"
+    (home/"data").mkdir(parents=True)
+    for path,src in {"routes/api.php":"Route::prefix('v2')->group(function () { Route::post('stock','StockController@save'); });",
+                     "app/Http/Controllers/StockController.php":r"use App\Stock; DB::transaction(function(){});",
+                     "app/Stock.php":"DB::table('stock')->lockForUpdate();",
+                     "StockWidget.vue":"axios.request({method:'POST', url:'/api/v2/stock'})",
+                     "Page.vue":"<stock-widget />",
+                     "Other.vue":"<div />"}.items():
+        dest=root/path
+        dest.parent.mkdir(exist_ok=True,parents=True)
+        dest.write_text(src)
+    e=factory.Factory(home,root)
+    project=recovery.identity(root)
+    report=intelligence.project_map(e,project,"app/Stock.php")
+    assert report["index"]["parsed"]==6 and report["unknown"]>0
+    assert "Page.vue" in report["impact"]["indirect_callers"]
+    assert report["signals"]["transaction"]==2
+    assert report["scope_files"]==5
+    assert intelligence.project_map(e,project,None)["index"]["reused"]==6
+    (root/"Other.vue").unlink()
+    (root/"Page.vue").write_text("<div/>")
+    row=intelligence.project_map(e,project,"app/Stock.php")
+    assert row["index"]==dict(reused=4,parsed=1,removed=1)
+    assert "Page.vue" not in row["impact"]["indirect_callers"]
+    assert navigation.impact(root,"app/Stock.php")["resources"]==["db:stock"]
+
+
+def test_local_budget_cli(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    from app.workflow.engine import packet_tokens
+    root=tmp_path/"web"
+    root.mkdir()
+    (root/"Stock.php").write_text("<?php DB::transaction(function () { reserve(); });")
+    def call(*args):
+        raw=subprocess.check_output([sys.executable,"integrations/standalone/run.py","--root",str(root),*args],
+            env=dict(os.environ,HOME=str(tmp_path),PYTHONPATH=str(Path.cwd())))
+        return json.loads(raw)
+    run=call("start","plan","usage")["id"]
+    assert call("project-map","--path","Stock.php")["signals"]["transaction"]==1
+    first=call("brief",run,"--find","reserve","--target","900")
+    second=call("continue",run,"--find","reserve","--target","900","--since",first["cursor"])
+    assert second["unchanged"]
+    report=call("tokens",run)
+    assert report["provider_usage"]=="unknown"
+    assert report["phases"]["discovery"]["tokens"]==packet_tokens(first)+packet_tokens(second)

@@ -9,6 +9,7 @@ import pytest
 from app.workflow.engine import Engine
 from integrations.standalone.hub import gateway, sandbox
 from integrations.standalone.hub.snapshot import snapshot, candidate
+from integrations.standalone.hub import maintenance
 from integrations.standalone.hub.navigation import impact, menu
 
 
@@ -255,7 +256,7 @@ def test_explicit_stage_preserves_index(tmp_path, monkeypatch):
     manifest_path.write_text(json.dumps(manifest))
     r = dict(factory=3, version=10, state="completed", review="APPROVED", title="new",
              id="r", changes={"new.py": "pass\n"}, baseline=digest(manifest),
-             manifest=str(manifest_path), plan_version=2, plan={"kind": "FUNC-ONLY", "maintenance_version":"3.8.1"}, decisions={})
+             manifest=str(manifest_path), plan_version=2, plan={"kind": "FUNC-ONLY", "maintenance_version":maintenance.VERSION,"rule_set":maintenance.policy()}, decisions={})
     r["approval"] = r["package"] = local.package(r)
     r["candidate"] = digest([r["package"], r["changes"]])
     (root / "new.py").write_text("pass\n")

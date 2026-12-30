@@ -120,10 +120,12 @@ def test_no_self_attested_evidence_or_unsupported_review():
 
 
 def test_artifact_tamper_and_audit(tmp_path):
-    r = dict(protocol=6, reports=str(tmp_path), candidate="c", suite=digest([]), cases=[],
-             plan=dict(maintenance_version="3.8.1",review_policy="local",audit_na={}), evidence={"changes.txt":digest(b"diff")},
-             qa=dict(verdict="PASS", candidate="c", suite=digest([]), stdout="{}",
-                     stdout_hash=digest(b"{}"), results={}, container="x", image="im", nonce="n"))
+    case=dict(id="TC-1",category="normal",expected="ok")
+    result=dict(**case,actual="ok",status="PASS",log="checked",log_hash=digest("checked"))
+    r = dict(protocol=6, reports=str(tmp_path), candidate="c", suite=digest([case]), cases=[case],
+             plan=dict(maintenance_version=f.maintenance.VERSION,rule_set=f.maintenance.policy(),review_policy="local",audit_na={}), evidence={"changes.txt":digest(b"diff")},
+             qa=dict(verdict="PASS", candidate="c", suite=digest([case]), stdout="{}",leftovers=0,
+                     stdout_hash=digest(b"{}"), results={"TC-1":result}, container="x", image="im", nonce="n"))
     r["receipt"] = f.receipt(r)
     (tmp_path/"changes.txt").write_bytes(b"diff")
     with pytest.raises(ValueError, match="Missing runner audit"):

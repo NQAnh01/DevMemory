@@ -287,6 +287,11 @@ def candidate(files, regions, changes, edits=None):
                     require(all(line.strip() for line in old[a:b]), "Blank formatting edit")
                 if op == "replace":
                     for x, y in zip(old[a:b], new[c:d]):
+                        if path.endswith((".py",".php",".js",".ts",".jsx",".tsx",".vue")):
+                            pattern=r"\w+|[^\w\s]"
+                            old_shape,new_shape=(re.sub(r"\w+","_",line) for line in (x,y))
+                            if re.findall(pattern,old_shape)==re.findall(pattern,new_shape):
+                                require(old_shape==new_shape,"R11 mixed formatting requires a minimal edit")
                         require(x == y or "".join(x.split()) != "".join(y.split()),
                                 "Unrelated formatting edit")
         if prior and right:
@@ -297,6 +302,14 @@ def candidate(files, regions, changes, edits=None):
                             "Assignment feeds a protected legacy statement")
         exact = (edits or {}).get(path, {}).get(str(start))
         if exact is None:
+            if prior:
+                changed=[x for x in SequenceMatcher(None,old,new,autojunk=False).get_opcodes() if x[0]!="equal"]
+                require(len(changed)==1 and max(changed[0][2]-changed[0][1],changed[0][4]-changed[0][3])<=1,
+                        "R09 R10 split distinct edits into separate regions or approve exact replacements")
+                if path.endswith((".php",".js",".ts",".jsx",".tsx",".vue")):
+                    _,a,b,c,d=changed[0]
+                    require(not any(line.count(";")>1 for line in old[a:b]+new[c:d]),
+                            "R27 bind multiple statements to an exact replacement")
             guard_behavior(path, prior, replacement)
         else:
             require(exact == replacement, "Different from approved replacement")

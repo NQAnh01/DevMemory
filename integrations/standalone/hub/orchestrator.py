@@ -23,6 +23,7 @@ def register(commands):
     part.add_argument("run")
     part.add_argument("version",type=int)
     part.add_argument("task")
+    part.add_argument("--adaptive",action="store_true")
     part.add_argument("--routes-file",type=Path)
     part.add_argument("--file",required=True,type=Path)
     part.add_argument("--auto-qa",action="store_true")
@@ -61,7 +62,37 @@ def status(hub,run):
         for entry in entries:
             if entry["state"]=="RUNNING" and entry["result"]=="pending":
                 entry["owner"]=scheduler.owner(hub,entry["job"])
+                entry["age_seconds"]=max(0,int(time.time())-entry["updated"])
+                if entry["owner"]=="RECONCILE_REQUIRED":
+                    entry["next"]="dispatch-reconcile"
+                elif entry["age_seconds"]>180:
+                    entry["next"]="Inspect overdue worker and do not retry"
+            elif entry["state"]=="PROPOSED":
+                entry["next"]="dispatch-resume"
         return entries
+
+
+def availability(db,project,targets):
+    blocked=dict(db.execute("SELECT pool,until FROM cli_pools WHERE until IS NULL OR until>?",(time.time(),)))
+    busy={r[0] for r in db.execute("""SELECT a.pool FROM cli_attempts a JOIN cli_jobs j ON j.id=a.job
+        WHERE j.state='RUNNING' AND a.result='pending'""")}
+    recent=db.execute("""SELECT a.profile,a.pool,c.model FROM cli_attempts a JOIN cli_jobs j ON j.id=a.job
+        JOIN calls c ON c.rowid=a.call_id WHERE j.project=? AND j.state='SUBMITTED'
+        AND a.result='ok' AND j.updated>? ORDER BY j.updated DESC LIMIT 32""",(project,time.time()-86400))
+    recent={tuple(row) for row in recent}
+    stats={}
+    for pool,model,status in db.execute("""SELECT a.pool,c.model,a.result
+            FROM cli_attempts a JOIN calls c ON c.rowid=a.call_id
+            WHERE c.project=? AND c.at>? AND a.result!='pending' ORDER BY c.rowid DESC LIMIT 128""",
+            (project,time.time()-86400)):
+        stats.setdefault((pool,model),[]).append(status)
+    def quality(item):
+        sample=stats.get((item["pool"],item["model"]),[])[:8]
+        ok=sample.count("ok")
+        return dict(attempts=len(sample),successes=ok,estimate=(ok+1)/(len(sample)+2))
+    return {k:dict(history=quality(v),state="COOLDOWN" if v["pool"] in blocked else "BUSY" if v["pool"] in busy else "ELIGIBLE",
+                   retry_at=blocked.get(v["pool"]),submitted=(k,v["pool"],v["model"]) in recent,
+                   quota="unknown") for k,v in targets.items()}
 
 
 def pools(hub):
@@ -83,6 +114,9 @@ def validate(engine,project,grant,db):
     factory.check_role(r,role)
     recovery.peer_check(engine,db,r)
     t=r["tasks"][task]
+    approved=next(item for item in r["plan"]["tasks"] if item["id"]==task).get("resources",{})
+    require(approved==t.get("resources",{}) and ("targets" not in grant or
+            grant.get("resources",{})=={digest(k):v for k,v in approved.items()}),"Resource grant changed")
     require(live(t,time.time()) and digest(t["lease"])==grant["lease_hash"],"Stale task lease")
     factory.check_overlaps(db,project,r["id"],t["paths"])
     manifest,files=snapshot(engine.folder)
@@ -109,9 +143,16 @@ def prepare(engine,hub,args,request):
             and len(set(route))==len(route),"Missing or invalid route for "+role+"."+tier)
     profiles=workers.policy()
     grant["targets"]={key:workers.profile(profiles,key,hub.project) for key in route}
+    if getattr(args,"adaptive",False):
+        with hub.db() as db:
+            init(db)
+            states=availability(db,hub.project,grant["targets"])
+        route=sorted(route,key=lambda k:(states[k]["state"]!="ELIGIBLE",-states[k]["history"]["estimate"],not states[k]["submitted"]))
+        grant["adaptive"]=True
     grant["order"]=route
     grant["tier"]=tier
     t=r["tasks"][args.task]
+    grant["resources"]={digest(k):v for k,v in t.get("resources",{}).items()}
     grant["paths"]=[digest(os.fsencode(engine.folder/path)) for path in t["paths"]]
     grant["cases"]=factory.validate_cases(r,t,request)
     grant["prompt"]=clean(json.dumps(dict(task=args.task,goal=t["goal"],regions=t["regions"],
@@ -160,7 +201,7 @@ def checkpoint(hub,grant):
                     (hub.project,grant["run"],grant["task"])).fetchone(),"Pending worker")
         private(hub,job,"request",json.dumps(grant,ensure_ascii=False))
         db.execute("INSERT INTO cli_jobs VALUES(?,?,?,?,?,?,?,NULL,?)",
-                   (job,hub.project,grant["run"],grant["task"],key,json.dumps(dict(lease_hash=grant["lease_hash"],package=grant["package"],paths=grant["paths"])),"READY",int(time.time())))
+                   (job,hub.project,grant["run"],grant["task"],key,json.dumps(dict(lease_hash=grant["lease_hash"],package=grant["package"],paths=grant["paths"],resources=grant["resources"])),"READY",int(time.time())))
         scheduler.event(db,hub.project,grant["run"],grant["task"],job,"READY")
     return job
 
@@ -281,8 +322,11 @@ def run_job(engine,hub,run,job):
             if blocked:
                 return dict(job=job,state="WAITING",reason=blocked[0],holder=blocked[1])
             with hub.db() as db:
+                states=availability(db,hub.project,g["targets"])
+                times=[s["retry_at"] for s in states.values() if s["state"]=="COOLDOWN" and s["retry_at"]]
                 move(db,job,"WAITING","Quota cooldown")
-            return dict(job=job,state="WAITING",reason="No independent quota pool available")
+            return dict(job=job,state="WAITING",reason="No independent quota pool available",
+                        capacity="WAITING_QUOTA",retry_at=min(times,default=None),resume="dispatch-resume")
     with hub.db() as db:
         enabled(db,hub.project)
         row,g=read_job(db,hub,run,job)
@@ -324,7 +368,10 @@ def execute(engine,root,project,args):
         profiles={k:workers.profile(config,k,project) for k,item in config.items()
                   if isinstance(item,dict) and item.get("project")==project}
         require(profiles,"No authorized worker for this project")
-        return dict(project=project,profiles=profiles,pools=pools(hub))
+        with hub.db() as db:
+            init(db)
+            states=availability(db,project,profiles)
+        return dict(project=project,profiles=profiles,pools=pools(hub),availability=states)
     job=getattr(args,"job","")
     try:
         if args.command=="pool-reset":

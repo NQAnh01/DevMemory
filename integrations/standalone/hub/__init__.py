@@ -29,7 +29,8 @@ def register(commands):
 def consent(state, mid, model, role, task, prompt):
     """Approve one exact egress at the terminal, including metadata and fallbacks."""
     from .snapshot import digest
-    require(model["free"] and not model["input"] and not model["output"],
+    require(model.get("free") is True and all(type(model.get(k)) in (int,float) and model[k]==0
+            for k in ("input","output")),
             "Only confirmed zero-cost routes are eligible")
     grant = dict(run=state["id"], version=state["version"], role=role, task=task,
                  endpoint=model["base"], registry=mid, model=model["model"], content=prompt)

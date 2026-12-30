@@ -2,7 +2,56 @@
 
 This file tracks the Standalone workflow on `feature/agents`. The version numbers describe product milestones. They do not imply published package versions, Git tags or deployments. DevMemory Server has a separate lifecycle.
 
-## 3.9 — Project intelligence and failure learning (local candidate)
+## 3.10.5 — Maintenance rule regression coverage
+
+- Exercise R01–R36, including stale policies and confirmed revalidation. No automatic project writes or provider calls are introduced.
+
+## 3.10.4 — Change audit
+
+- Extend checks for UI markup and styles, API signatures, imports, comments, queues and transaction boundaries. Report changed hunks by task.
+
+## 3.10.3 — Legacy preservation
+
+- Verify cited baseline statements and require actual case evidence, logged observations, zero leftovers and baseline regression results.
+
+## 3.10.2 — Minimal changes and reuse
+
+- Detect multi-hunk edits within broad grants. Record reuse candidates and require a scoped alternative analysis on shared production paths.
+
+## 3.10.1 — Local conventions
+
+- Compare local data access, naming and field descriptions in Laravel migrations. Detect implicit timestamp columns.
+
+## 3.10.0 — Rule registry
+
+- Bind the current rules to Managed approval. Inspect individual rules on demand and review RULE_AUDIT.md locally.
+
+## 3.9.5 — Local validation
+
+- Report local brief token counts per phase, include a no-cursor comparison and exercise incremental context, resource conflicts, routing and stale leases in regression tests.
+- Provider usage and real account quota remain unverified.
+
+## 3.9.4 — Resource scheduling and quota recovery
+
+- Infer PHP table and queue reservations, require ordering of related tasks and offer lease-aware managed task suggestions.
+- Rank authorized routes using bounded local history when explicitly requested. Expose cooldown times and overdue worker diagnostics.
+
+## 3.9.3 — PHP and Vue impact
+
+- Trace nested literal route prefixes, object-style requests, Vue component references and transitive links. Preserve uncertainty for dynamic code.
+- Surface transaction, relationship, queue, component, router and state-management signals.
+
+## 3.9.2 — Incremental context
+
+- Add project-map and reuse individual unchanged excerpts across compatible task updates. Retain mandatory warnings and decisions under lower token targets.
+
+## 3.9.1 — Context and worker coordination
+
+- Reuse unchanged fields from a matching brief page while preserving drift warnings.
+- Follow additional Laravel and Vue links in both the live graph and local index.
+- Reserve declared read and write resources during dispatch. Inspect local route availability and opt into adaptive ordering under the approved zero-cost policy.
+
+## 3.9 — Project intelligence and failure learning
 
 - Index changed source files locally, resolve Laravel and Vue relationships, and recall project-specific feature and regression history.
 - Group overlapping excerpts, adjust response size by phase and return minimal unchanged responses. Retain full-page access and all approval checks.

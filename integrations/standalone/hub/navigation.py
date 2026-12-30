@@ -124,10 +124,10 @@ def imports(path, source):
             yield "app/" + use.replace("\\", "/")
     else:
         for module in re.findall(
-            r"""(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"]((?:\.|@/)[^'"]+)['"]""",
+            r"""(?:<script\b[^>]*?\bsrc\s*=\s*|from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"]((?:\.|[@~]/)[^'"]+)['"]""",
             source,
         ):
-            if module.startswith("@/"):
+            if module.startswith(("@/","~/")):
                 for base in ("src", "resources/js"):
                     yield posixpath.normpath(posixpath.join(base, module[2:]))
             else:
@@ -136,6 +136,32 @@ def imports(path, source):
 
 def graph(root):
     return related(snapshot(root)[1])
+
+
+def endpoint(uri):
+    return re.sub(r"(?:^|(?<=/))(?:\$\{[^/{}]+\}|\{[\w]+\})(?=/|$)", "{}",uri.split("?")[0].strip("/"))
+
+
+def route_tree(source):
+    tokens=re.finditer(r"""//[^\n]*|/\*[\s\S]*?\*/|Route::prefix\(\s*['"]([\w/-]+)['"]\s*\)\s*->group\(\s*(?:static\s+)?function\s*\([^)]*\)\s*\{|Route::(get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[{}]""",source,re.I)
+    stack=[]
+    for token in tokens:
+        prefix,verb,uri=token.groups()
+        if prefix or token[0]=="{":
+            stack.append(prefix.strip("/") if prefix else "")
+        elif token[0]=="}" and stack:
+            stack.pop()
+        elif verb and any(stack):
+            yield verb.lower(),"/".join([p for p in stack if p]+[endpoint(uri)])
+
+
+def resources(name,source):
+    if not name.endswith(".php"):
+        return {}
+    tables=re.findall(r"""(?:Schema::(?:table|create|dropIfExists)\s*\(|DB::table\s*\(|\$table\s*=)\s*['"]([a-z_]\w*)['"]""",source,re.I)
+    tables+=re.findall(r"""(?:\bfrom|\bjoin|\bupdate|\binsert\s+into)\s+`?([a-z_]\w*)`?\b""",source,re.I) if re.search(r"DB::(?:select|statement|insert|update|delete|raw)\(",source) else []
+    queues=re.findall(r"""->onQueue\(\s*['"]([\w.-]+)['"]""",source)
+    return {key.lower():"write" for key in ["db:"+t for t in tables]+["queue:"+q for q in queues]}
 
 
 def describe(name, files):
@@ -152,31 +178,79 @@ def describe(name, files):
     symbols=re.findall(r"\b(?:class|interface|trait|function|def|const)\s+(\w+)",src)
     routes,calls=[],[]
     dynamic=False
+    components=[]
+    signals=[]
     if name.endswith(".php"):
+        for signal,pattern in (("transaction",r"DB::(?:transaction|beginTransaction)|lockForUpdate"),
+                               ("event",r"Event::|\bevent\(|->notify\(|Mail::"),
+                               ("queue",r"::dispatch\(|ShouldQueue|->onQueue\("),
+                               ("relation",r"->(?:belongsTo|hasOne|hasMany|morphTo)"),
+                               ("binding",r"->(?:bind|singleton|observe|listen)\("),
+                               ("middleware",r"->middleware\(")):
+            if re.search(pattern,src):
+                signals.append(signal)
+        for verb,uri in route_tree(src):
+            routes.append([verb,uri])
+            if name.endswith("routes/api.php"):
+                routes.append([verb,"api/"+uri])
         for dep in re.findall(r"\b(?:use\s+|\\)App\\([\w\\]+)",src):
             stems.add("app/"+dep.replace("\\","/"))
+        for prefix,group in re.findall(r"\buse\s+App\\([\w\\]+)\\\{([^}]+)\}",src):
+            for member in re.findall(r"(?:^|,)\s*([\w\\]+)",group):
+                stems.add("app/"+(prefix+"\\"+member).replace("\\","/"))
+        for controller in re.findall(r"""['"]([\w\\]+Controller)@\w+""",src):
+            stems.add("app/Http/Controllers/"+controller.replace("\\","/"))
         if name.startswith("app/"):
-            for cls in re.findall(r"\b(?:new\s+)?([A-Z]\w*)\s*(?:::|\$\w+)",src):
+            for cls in re.findall(r"\b(?:new\s+)?([A-Z]\w*)\s*(?:::|\$\w+|\()",src):
                 stems.add(posixpath.join(posixpath.dirname(name),cls))
         dynamic=bool(re.search(r"Route::(?:group|prefix|resource|apiResource)|->(?:observe|dispatch|bind|singleton|listen)\(|\b(?:Event::listen|call_user_func|app|resolve)\s*\(|->\$\w+",src))
         for verb,uri in re.findall(r"""Route::(get|put|post|patch|delete)\(\s*['"]([^'"]+)""",src,re.I):
-            uri=uri.strip("/")
+            uri=endpoint(uri)
             dynamic |= "{" in uri
             routes.append([verb.lower(),uri])
             if name.endswith("routes/api.php"):
                 routes.append([verb.lower(),"api/"+uri])
+        for uri in re.findall(r"""Route::(?:apiResource|resource)\(\s*['"]([\w/-]+)['"]""",src):
+            for prefix in (["","api/"] if name.endswith("routes/api.php") else [""]):
+                base=prefix+uri.strip("/")
+                routes.extend([[v,base] for v in ("get","post")])
+                routes.extend([[v,base+"/{}"] for v in ("get","put","patch","delete")])
         symbols.extend(re.findall(r"""(?:Schema::(?:table|create)|DB::table)\(\s*['"](\w+)""",src))
     elif name.endswith((".vue",".js",".ts",".tsx",".jsx",".mjs")):
+        if name.endswith(".vue"):
+            components=sorted(set(re.findall(r"<([A-Z]\w*|[a-z]\w*(?:-[\w]+)+)(?=[\s/>])",src)))[:128]
+        for signal,pattern in (("store",r"defineStore\(|use\w+Store\(|mapState\("),
+                               ("reactivity",r"\b(?:watch|computed|watchEffect)\("),
+                               ("component",r"defineProps\(|defineEmits\(|\$emit\("),
+                               ("router",r"\b(?:router\.|useRoute\()")):
+            if re.search(pattern,src):
+                signals.append(signal)
+        for obj in re.findall(r"""\b(?:axios|api|http|client)(?:\.request)?\(\s*\{((?:[^{}$]|\$\{[^{}]*\}){1,2048})\}""",src):
+            uri=re.search(r"""\burl\s*:\s*['"`]([^'"`]+)['"`]""",obj)
+            method=re.search(r"""\bmethod\s*:\s*['"](\w+)""",obj)
+            if uri and (method or not re.search(r"\bmethod\b",obj)):
+                calls.append([method[1].lower() if method else "get",endpoint(uri[1])])
         for verb,uri in re.findall(r"""\b(?:axios|api|http|client)\.(get|put|post|patch|delete)\(\s*['"]([^'"]+)""",src,re.I):
             calls.append([verb.lower(),uri.split("?")[0].strip("/")])
-        dynamic=bool(re.search(r"""\b(?:axios|api|http|client)\.\w+\(\s*[^'"\s]|\bfetch\(""",src))
-    return dict(stems=sorted(stems),routes=routes,calls=calls,dynamic=dynamic,
+        for verb,uri in re.findall(r"""\b(?:axios|api|http|client)\.(get|put|post|patch|delete)\(\s*`([^`]+)`""",src,re.I):
+            calls.append([verb.lower(),endpoint(uri)])
+        for uri,options in re.findall(r"""\bfetch\(\s*['"`]([^'"`]+)['"`]\s*(,\s*\{[^}]*\})?\s*\)""",src):
+            method=re.search(r"""method\s*:\s*['"](\w+)""",options,re.I)
+            if method or not options:
+                calls.append([method[1].lower() if method else "get",endpoint(uri)])
+        dynamic=bool(re.search(r"""\baxios\(\s*\{|\b(?:axios|api|http|client)\.\w+\(\s*[^'"\s]|\bfetch\(""",src))
+    return dict(components=components,signals=signals,resources=resources(name,src),stems=sorted(stems),routes=routes,calls=calls,dynamic=dynamic,
                 symbols=sorted(set(symbols))[:128])
 
 
 def resolve(records, links=True):
     files=set(records)
     edges,routes,unresolved={},{},set()
+    components={}
+    for path in files:
+        if path.endswith(".vue"):
+            key=posixpath.basename(path)[:-4].replace("-","").lower()
+            components.setdefault(key,set()).add(path)
     for name,item in records.items():
         if item is None:
             unresolved.add(name)
@@ -186,6 +260,12 @@ def resolve(records, links=True):
             for s in ([stem,"src/"+stem] if name.endswith(".py") else [stem]):
                 targets.update(files.intersection([s,s+"/__init__.py",*(s+ext for ext in EXT),
                                                     *(s+"/index"+ext for ext in EXT)]))
+        if links:
+            for component in item.get("components",[]):
+                matches=components.get(component.replace("-","").lower(),set())-{name}
+                if len(matches)!=1:
+                    unresolved.add(name)
+                targets.update(matches)
         edges[name]=sorted(targets-{name})
         if links:
             if item["dynamic"]:
@@ -207,7 +287,9 @@ def graph_files(names):
 
 
 def impact(root, path):
-    edges, skipped = graph(root)
+    files=snapshot(root)[1]
+    records={p:describe(p,files) for p in sorted(files) if p.endswith(EXT)}
+    edges, skipped = resolve(records)
     if not path:
         return dict(imports=edges, skipped=skipped)
     safe_path(path)
@@ -227,6 +309,9 @@ def impact(root, path):
         file=path,
         imports=edges[path],
         dependents=sorted(seen - {path}),
+        direct_callers=sorted(reverse.get(path,())),
+        signals={p:records[p]["signals"] for p in sorted(seen) if records.get(p) and records[p]["signals"]},
+        resources=sorted((records.get(path) or {}).get("resources",{})),
         skipped=skipped,
     )
 

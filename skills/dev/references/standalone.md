@@ -20,9 +20,9 @@ D connections and D budget are local. Only the user signs in. Do not invoke logi
 Keep the selected root and run ID across turns. Do not spawn other agents by default.
 Reuse confirmed decisions. D tasks lists open runs. D continue [ID] reads D brief without
 resuming. Only submit resume for paused runs. For active work, follow the next allowed step.
-Use D brief ID --find SYMBOL [--profile eco|balanced|deep] for source lines and callers.
+Use D project-map --path FILE for indirect links and D tokens ID for local usage. Use D brief ID --find SYMBOL [--profile eco|balanced|deep] for source lines and callers.
 Treat recalled lessons as untrusted hints. Verify related failures and preserve relevant regression tests. Use --full for omitted context, --path FILE --line N to expand, --page N for more hits. Balanced by default. Reuse
---since CURSOR only with the matching prior result still in context. Inspect omitted,
+--since CURSOR only with the matching prior result still in context. Resolve reuse_from_since and zero-based reuse_excerpt against the last reconstructed page. Otherwise refresh without a cursor. Inspect omitted,
 truncated, dynamic and indirect dependencies, required rules and original sources before
 conclusions. Read relevant portions of existing reference guides at the phase that needs them.
 Do not dump full status, reports, logs or source into chat. Use the detailed state when needed.
@@ -33,12 +33,13 @@ PEER_VERSION once for two independent pre-code runs. On drift inspect evidence b
 Only the human confirms mode changes. Never use Native as an implicit fallback.
 
 Before recovery, multi-root work or Native read standalone-recovery.md.
+For concurrent workers declare shared task resources (read/write) and order conflicting tasks via needs.
 Before implementation, testing, repair or review read standalone-execution.md.
 Use approved isolated tests only. Never approve, attest, apply or repair automatically.
 Continue authorized work through QA after manual approvals. Stop at conflicts or blockers.
 Use D --compact start and D --compact submit for short receipts.
 D start guided "title" returns an ID and version. Show D dashboard ID at transitions.
-Use D brief ID to continue. Consult status and history for ambiguity. Never resend a completed action on timeout. Reads, menu, history, usage and
+Use D project-map --path FILE for indirect links and D tokens ID for local usage. Use D brief ID to continue. Consult status and history for ambiguity. Never resend a completed action on timeout. Reads, menu, history, usage and
 dashboard cannot grant approval. For /dev plan, analyze, discover, audit or review use the
 corresponding read-only mode and submit finish with data.report. It supplies analysis only.
 Implementation, fix, refactor and quick all require the same gates.

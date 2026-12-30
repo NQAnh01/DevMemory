@@ -94,7 +94,8 @@ def diagnose(engine, project, run, draft=None, qa=False):
                       paired=len(r.get("recovery",{}).get("members",{})) == 2,
                       approval=bool(r.get("approval") and r.get("approval") == r.get("package")),
                       blockers=problems)
-        if r.get("plan") and r["plan"].get("maintenance_version")!="3.8.1":
+        if r.get("plan") and not factory.current_rules(r["plan"]):
+            result["approval"]=False
             problems.append("Legacy plan: reopen Phase 1 before execution")
         try:
             current, files = snapshot(engine.folder)
@@ -231,7 +232,7 @@ def native_check(r, current, files, evidence):
                 "Deletion or mode change")
         edited={p:clean(files[p][0].decode()) for p in changes}
         scope.check(originals,data["regions"],edited,data.get("replacements"))
-        impact=maintenance.inspect(originals,edited,data.get("maintenance",{}),profile=maintenance.conventions(originals,originals))
+        impact=maintenance.inspect(originals,edited,data.get("maintenance",{}),profile=maintenance.plan_profile(originals,originals,data["regions"]))
     except (ValueError, OSError) as error:
         problems.append(str(error))
     cases = {k:dict(expected=v,status="NOT RUN") for k,v in data["cases"].items()}

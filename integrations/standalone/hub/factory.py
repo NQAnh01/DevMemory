@@ -52,6 +52,7 @@ class Task(Schema):
     id: Key
     goal: Text
     needs: list[Key]
+    resources: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.:-]{0,79}$")], Literal["read","write"]] = Field(default_factory=dict,max_length=64)
     replacements: dict[Text, dict[str, Annotated[str, StringConstraints(strip_whitespace=False)]]] = Field(default_factory=dict)
     regions: dict[Text, list[int] | list[list[int]]] = Field(min_length=1)
     criteria: list[Key] = Field(min_length=1)
@@ -91,6 +92,7 @@ class Plan(Schema):
     impact: Text
     dependencies: Text
     contracts: Text
+    alternatives: dict[Text, Text] = Field(default_factory=dict)
     reuse: Text
     risks: Text
     non_goals: Text
@@ -136,6 +138,7 @@ class Discovery(Schema):
 def close_discovery(r, data, files):
     from .navigation import affected
     d = Discovery.model_validate(data)
+    require(d.roots and len(set(d.roots))==len(d.roots),"R02 unique discovery roots required")
     require(not r["frontier"] and not d.unknowns and not r.get("pending_topics")
             and set(d.decisions) == r["decisions"].keys(), "Unresolved discovery")
     for p in d.roots:
@@ -246,14 +249,17 @@ def restore_independent(r, tasks, plan, files):
         old = prior["tasks"].get(key)
         if not old or old["state"] != "testing" or key in plan.dispatch:
             continue
-        if (any(old[k] != t[k] for k in ("goal", "regions", "criteria", "needs"))
+        if (old.get("resources",{}) != t.get("resources",{}) or any(old[k] != t[k] for k in ("goal", "regions", "criteria", "needs"))
                 or any(tasks[n]["state"] != "testing" for n in t["needs"])
                 or any(prior["ac"].get(ac) != new["ac"][ac] for ac in t["criteria"])):
             continue
         changes = {p: prior["changes"][p] for p in t["paths"]}
-        proposed = candidate(files, t["regions"], changes)
-        if any(proof.quote not in [line.strip() for line in proposed[proof.file][0].decode().splitlines()]
-               for proof in plan.invariants.values()):
+        try:
+            proposed = candidate(files, t["regions"], changes)
+            maintenance.protect(new["invariants"],files,proposed)
+            maintenance.inspect(files,changes,plan.maintenance,plan.new_tests,
+                                maintenance.plan_profile(files,plan.inputs,set(t["paths"])))
+        except ValueError:
             continue
         tasks[key] = old
         r["changes"].update(changes)
@@ -288,7 +294,7 @@ def prepare(r, data, files):
                     all(value.strip() for value in (ac.given,ac.when,ac.then))
                     for k,ac in plan.shared_business.items()),"Unbound shared business criteria")
     require(not plan.offload or r.get("sharing"), "Share permission required")
-    require(not plan.unknowns and not r["frontier"], "Open frontier or unknowns")
+    require(not plan.unknowns and not r["frontier"] and not r.get("pending_topics"), "Open frontier or unknowns")
     require(r.get("gate1") and r["gate1"] == digest([r["baseline"], r["context"], r["decisions"]]),
             "Gate 1 discovery required")
     require(set(plan.audit_na) <= set(sandbox.AUDITS[1:]) and
@@ -340,6 +346,9 @@ def prepare(r, data, files):
         require(proof.file in plan.inputs, "Missing legacy input")
     require(bool(plan.dispatch) == plan.offload and set(plan.dispatch) <= {t.id for t in plan.tasks},
             "Specify offloaded tasks and coding roles")
+    require(all(value.strip() for value in (plan.intent,plan.flow,plan.reuse,plan.non_goals,
+                plan.allowed_behavior,plan.prohibited,plan.preserve,plan.impact,plan.validation)),
+            "R01 R09 R26 nonempty behavior and reuse decisions required")
     for fact in plan.facts:
         check_fact(fact, files)
     tasks, paths, ids = {}, set(), set()
@@ -349,6 +358,9 @@ def prepare(r, data, files):
         scope.validate(files, task.regions, task.replacements)
         require(not ids.intersection(task.criteria), "One owner per AC")
         for prior in tasks.values():
+            from .scheduler import overlaps
+            require(not overlaps(task.resources,prior["resources"]) or prior["id"] in task.needs,
+                    "Shared resource requires dependency")
             for path in prior["regions"].keys() & task.regions.keys():
                 require(path in files and prior["id"] in task.needs and all(
                         b < c or d < a for a,b in scope.ranges(prior["regions"][path])
@@ -364,6 +376,8 @@ def prepare(r, data, files):
     require(paths <= set(r["context"]["roots"]), "Scope outside discovery")
     from .navigation import affected, related
     graph=related(files)
+    from .scheduler import derive
+    derive(plan,tasks,files,graph[0])
     impacted, unresolved = affected(files, paths, graph=graph)
     if plan.risk=="high":
         require(not unresolved, "High risk dynamic callers need an isolated scope or verified static mapping")
@@ -371,6 +385,10 @@ def prepare(r, data, files):
     shared={src for src,targets in graph[0].items() if paths.intersection(targets)}-paths-inventory
     require(shared <= {proof.file for proof in plan.invariants.values()},
             "Missing regression invariant for external callers: "+", ".join(sorted(shared)[:15]))
+    shared_paths={path:sorted(src for src in shared if path in graph[0].get(src,())) for path in paths}
+    require(plan.alternatives.keys()<=paths and all(
+            len(plan.alternatives.get(path,"").strip())>=24 for path,refs in shared_paths.items() if len(refs)>1),
+            "R28 compare an isolated alternative for each source with multiple callers")
     if shared:
         require("regression" in coverage and len(plan.reuse.strip())>=12 and len(plan.impact.strip())>=12,
                 "Document shared helper reuse and caller compatibility")
@@ -402,9 +420,11 @@ def prepare(r, data, files):
              plan_version=r["version"] + 1, state="awaiting_approval")
     r["plan"]["caller_review"]=dict(external_callers=len(shared),unresolved=sorted(unresolved)[:15],
                                      unresolved_count=len(unresolved))
+    r["plan"]["caller_review"]["shared_paths"]={p:len(v) for p,v in shared_paths.items() if v}
     r["plan"]["dependency_set"]=digest(sorted(affected(files,r["context"]["roots"],graph=graph)[0]))
-    r["plan"]["maintenance_version"]="3.8.1"
-    r["plan"]["conventions"]=maintenance.conventions(files,set(plan.inputs)-inventory)
+    r["plan"]["maintenance_version"]=maintenance.VERSION
+    r["plan"]["rule_set"]=maintenance.policy()
+    r["plan"]["conventions"]=maintenance.plan_profile(files,set(plan.inputs)-inventory,paths)
     if adapter:
         r["plan"]["adapter"] = adapter
     r["package"] = package(r)
@@ -439,9 +459,7 @@ def submit_candidate(r, task, data, files):
     changes = data["files"]
     require(set(changes) == set(t["paths"]), "Expected exact approved files")
     proposed = scope.submit(files, r["tasks"], t, r["changes"], changes)
-    for proof in r["plan"]["invariants"].values():
-        require(proof["quote"] in [line.strip() for line in proposed[proof["file"]][0].decode().splitlines()],
-                "Legacy invariant removed")
+    maintenance.protect(r["plan"]["invariants"],files,proposed)
     maintenance.inspect(files,changes,r["plan"].get("maintenance",{}),r["plan"].get("new_tests",[]),r["plan"].get("conventions"))
     cases = validate_cases(r, t, data)
     if r["plan"].get("suites"):
@@ -468,9 +486,33 @@ def receipt(r):
                    qa["results"], qa["image"], qa["nonce"], qa.get("baseline_evidence"), qa.get("ledger"), qa.get("checks", {})])
 
 
+def verify_results(r):
+    qa=r["qa"]
+    expected={tc["id"]:tc for tc in r["cases"]}
+    require(expected and len(expected)==len(r["cases"]) and qa.get("stdout","").strip()
+            and type(qa.get("leftovers")) is int and qa["leftovers"]==0
+            and qa.get("results",{}).keys()==expected.keys(),"R18 incomplete runner results")
+    for key,tc in expected.items():
+        row=qa["results"][key]
+        require(row.get("status")=="PASS" and row.get("actual")==tc["expected"]
+                and all(row.get(k)==v for k,v in tc.items()) and row.get("log","").strip()
+                and row.get("log_hash")==digest(row["log"]),"R18 R19 unbound case "+key)
+        if tc["category"]=="regression":
+            previous=[report.get("baseline_evidence",{}) for report in qa.get("reports",{"default":qa}).values()
+                      if key in report.get("baseline_evidence",{}).get("results",{})]
+            require(len(previous)==1 and previous[0].get("candidate")==r["baseline"]
+                    and previous[0].get("verdict")=="PASS"
+                    and previous[0]["results"][key].get("actual")==row["actual"],
+                    "R08 missing legacy evidence "+key)
+
+
+def current_rules(plan):
+    return plan.get("maintenance_version")==maintenance.VERSION and plan.get("rule_set")==maintenance.policy()
+
+
 def verify_receipt(r, *, replay=False):
     qa = r.get("qa", {})
-    require(replay or r.get("plan",{}).get("maintenance_version")=="3.8.1","Legacy QA needs a fresh plan and verification")
+    require(replay or current_rules(r.get("plan",{})),"Legacy QA needs a fresh plan and verification")
     require(r.get("protocol") == 6 and qa.get("verdict") == "PASS"
             and qa["candidate"] == r["candidate"] and qa["suite"] == digest(r["cases"])
             and qa["stdout_hash"] == digest(qa["stdout"].encode())
@@ -479,6 +521,8 @@ def verify_receipt(r, *, replay=False):
         file = Path(r["reports"]) / name
         require(file.is_file() and not file.is_symlink() and digest(file.read_bytes()) == sha,
                 "Evidence changed: " + name)
+    if not replay:
+        verify_results(r)
 
 
 def audit_review(r):
@@ -576,7 +620,7 @@ def check_role(r, role):
               {"tester", "reviewer", "verifier", "documentation"})
     require(role in phases[r["index"]], "Wrong role for phase")
     if r["index"]:
-        require(r["plan"].get("maintenance_version")=="3.8.1" and r["plan"]["offload"] and r["approval"] == package(r),
+        require(current_rules(r["plan"]) and r["plan"]["offload"] and r["approval"] == package(r),
                 "Offload outside approved plan")
 
 
@@ -626,7 +670,7 @@ def transition(r, action, task, data, files, now):
         r.update(state="completed", notes={"analysis": data["report"]}, steps=["discovery"], index=1)
         return
     if action == "approve":
-        require(r["state"] == "awaiting_approval" and r["package"] == package(r),
+        require(r["state"] == "awaiting_approval" and r["package"] == package(r) and current_rules(r["plan"]),
                 "No pending approval")
         if r["plan"].get("suites") or r["plan"].get("adapter"):
             problems = suites.preflight(r["plan"], files)
@@ -636,6 +680,19 @@ def transition(r, action, task, data, files, now):
                  approval_type="local-terminal")
         if all(t["state"] == "testing" for t in tasks.values()):
             r.update(index=2, candidate=digest([r["package"], r["changes"]]), suite=digest(r["cases"]))
+        return
+    if action=="reopen" and data.get("upgrade_rules"):
+        require(data=={"upgrade_rules":maintenance.VERSION} and not task and r.get("plan")
+                and not current_rules(r["plan"]) and not r.get("tasks_before_drift"),
+                "Rule upgrade requires a legacy plan and unchanged baseline")
+        require(not any(t.get("state")=="working" for t in tasks.values()),"Release workers before upgrade")
+        confirm(r,"upgrade-rules")
+        r["conflicts"].append(dict(task="",version=r["version"],reason="Rules upgraded",
+                                   evidence=maintenance.policy(),decision=None))
+        invalidate(r,set(tasks))
+        for k in ("approval","approval_type","package","plan","gate1","plan_version","held","peer_plan","attempt"):
+            r.pop(k,None)
+        r.update(index=0,tasks={},changes={},cases=[],sharing=False,state="active")
         return
     if action == "reopen":
         require((task in tasks or (not tasks and not task)) and data["reason"].strip()
@@ -682,6 +739,8 @@ def transition(r, action, task, data, files, now):
             r.pop(k, None)
         r.update(index=0, tasks={}, changes={}, cases=[], sharing=False, state="active")
         return
+    if action=="repair" and r.get("plan"):
+        require(current_rules(r["plan"]),"Reopen Phase 1 for current safety checks")
     if action == "repair":
         require(r["state"] == "blocked" and r.get("qa") and task in tasks,
                 "Blocked QA task required")
@@ -727,6 +786,7 @@ def transition(r, action, task, data, files, now):
             prepare(r, data, files)
         return
     require(r["approval"] == package(r), "Approval invalidated")
+    require(current_rules(r["plan"]),"Reopen Phase 1 for current safety checks")
     if r["index"] == 1:
         if action == "claim":
             t = tasks[task]
@@ -748,6 +808,7 @@ def transition(r, action, task, data, files, now):
         require("qa" not in r, "Already tested")
         regions, edits = scope.combine(tasks)
         actual = scope.check(files, regions, r["changes"], edits)
+        maintenance.protect(r["plan"]["invariants"],files,actual)
         runner = suites.execute if r["plan"].get("suites") else sandbox.verify
         r["qa"] = runner(r, actual, files)
     else:
@@ -809,6 +870,8 @@ def documents(r, files):
         docs["LEGACY_IMPACT.md"] = maintenance.report(r,r["native_report"].get("impact",{}),files)
     elif r["changes"] and "plan" in r:
         docs["LEGACY_IMPACT.md"] = maintenance.report(r,r.get("legacy_impact",{}),files)
+    if r.get("plan") or r.get("native_report"):
+        docs["RULE_AUDIT.md"]=maintenance.audit(r,r.get("native_report",{}).get("impact",r.get("legacy_impact",{})))
     if "assessment" in r:
         docs["SESSION_REVIEW.json"] = dump(r["assessment"])
     if "qa" in r:
@@ -858,6 +921,9 @@ class Factory(Engine):
         clean(json.dumps(data, ensure_ascii=False, allow_nan=False))
         from .local import exclusive
         lock = exclusive(self.folder) if action in ("claim","submit") else nullcontext()
+        if action in ("qa","reconcile"):
+            from .scheduler import lock as runner_lock
+            lock=runner_lock(self,digest(["runner",project,run]))
         with lock, closing(self.connect()) as db, db:
             manifest, files = snapshot(self.folder)
             baseline = digest(manifest)
@@ -912,7 +978,7 @@ class Factory(Engine):
                     from .recovery import peer_check
                     peer_check(self, db, r, approving=action == "approve")
                     if r.get("plan"):
-                        require(r["plan"].get("maintenance_version")=="3.8.1","Reopen Phase 1 for current safety checks")
+                        require(current_rules(r["plan"]),"Reopen Phase 1 for current safety checks")
                 if (action=="qa" or (action=="review" and data.get("decision")=="accept")) and r.get("plan") and r.get("changes"):
                     require(r.get("approval") == package(r), "Approval invalidated")
                     r["legacy_impact"]=maintenance.inspect(files,r["changes"],r["plan"].get("maintenance",{}),r["plan"].get("new_tests",[]),r["plan"].get("conventions"))
@@ -928,8 +994,6 @@ class Factory(Engine):
                     r["attempt"] = uuid.uuid4().hex
                     db.execute("INSERT INTO runner_ids VALUES(?,?,?,?)", (project, run, version, r["attempt"]))
                     db.commit()
-                    db.execute("BEGIN IMMEDIATE")
-                    require(self.get(db, project, run)["version"] == version, "Stale QA")
                 try:
                     transition(r, action, task, data, files, now)
                     if action=="submit":
@@ -938,7 +1002,17 @@ class Factory(Engine):
                         r.pop("legacy_impact",None)
                 except (KeyError, IndexError, TypeError, AttributeError, ValidationError) as exc:
                     raise ValueError("Invalid phase payload: " + str(exc)[:500]) from None
+            if action=="qa":
+                db.execute("BEGIN IMMEDIATE")
+                stored=self.get(db,project,run)
+                require(stored["version"]==version and stored["package"]==r["package"],"Stale QA")
+                peer_check(self,db,stored)
             if action == "qa" and r["qa"]["verdict"] == "PASS":
+                try:
+                    verify_results(r)
+                except (ValueError,KeyError,TypeError,AttributeError) as error:
+                    r["qa"].update(verdict="BLOCKED",reason="Invalid case evidence: "+str(error)[:200])
+            if action=="qa" and r["qa"]["verdict"]=="PASS":
                 calls = ledger_rows(self.path.parent.parent, project, run)
                 r["qa"]["ledger"] = digest(calls)
                 reconcile_calls(r, calls)

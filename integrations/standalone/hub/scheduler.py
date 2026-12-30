@@ -56,6 +56,65 @@ def owner(hub,job):
         raise
 
 
+def wave(db,project,run,changed):
+    from .factory import check_overlaps
+    if changed or run["state"]!="active" or run.get("index")!=1 or not run.get("approval") or run.get("approval")!=run.get("package"):
+        return []
+    tasks=run["tasks"]
+    now=time.time()
+    taken=[t for t in tasks.values() if t["state"]=="working" and t["until"]>now]
+    limit=2 if run["mode"] in ("dev","quick","fix","refactor") else 1
+    result=[]
+    for key,t in tasks.items():
+        if len(taken)>=limit:
+            break
+        if not (t["state"]=="todo" or (t["state"]=="working" and t["until"]<=now)):
+            continue
+        if any(tasks[dep]["state"]!="testing" for dep in t["needs"]):
+            continue
+        if any(set(t["paths"]).intersection(other["paths"]) or
+               overlaps(t.get("resources",{}),other.get("resources",{})) for other in taken):
+            continue
+        try:
+            check_overlaps(db,project,run["id"],t["paths"])
+        except ValueError:
+            continue
+        result.append(key)
+        taken.append(t)
+    return result
+
+
+def derive(plan,tasks,files,edges):
+    from .navigation import resources
+    previous={}
+    for item in plan.tasks:
+        task=tasks[item.id]
+        footprint=set(item.regions)
+        todo=list(footprint)
+        while todo:
+            path=todo.pop()
+            for dep in edges.get(path,()):
+                if dep not in footprint:
+                    footprint.add(dep)
+                    todo.append(dep)
+        for path in footprint:
+            if path.endswith(".php") and path in files and getattr(files,"sizes",{}).get(path,0)<=512000:
+                item.resources.update(resources(path,files[path][0].decode(errors="replace")))
+        for path,edits in item.replacements.items():
+            item.resources.update(resources(path,"\n".join(edits.values())))
+        require(len(item.resources)<=64,"Split task with too many shared resources")
+        task["resources"]=dict(item.resources)
+        for other,reach in previous.items():
+            linked=footprint.intersection(tasks[other]["paths"]) or reach.intersection(task["paths"])
+            if linked or overlaps(tasks[other]["resources"],item.resources):
+                require(other in item.needs,"Add dependency "+other+" to "+item.id+" for shared source or resource")
+        previous[item.id]=footprint
+
+
+def overlaps(left,right):
+    return any("write" in (left[k],right[k]) for k in left.keys() & right.keys())
+
+
 def conflict(db,g,pool):
     rows=db.execute("""SELECT j.id,j.project,j.run,j.task,j.body,a.pool FROM cli_jobs j
         LEFT JOIN cli_attempts a ON j.id=a.job AND a.result='pending'
@@ -65,7 +124,10 @@ def conflict(db,g,pool):
     for row in rows:
         if not row["pool"] or row["pool"]==pool:
             return "Quota pool busy",row["id"]
-        other=json.loads(row["body"]).get("paths")
+        body=json.loads(row["body"])
+        if overlaps(body.get("resources",{}),g.get("resources",{})):
+            return "Shared resource busy",row["id"]
+        other=body.get("paths")
         if not other or not g.get("paths") or set(other).intersection(g["paths"]):
             return "File reservation busy",row["id"]
         if (row["project"],row["run"],row["task"])==(g["project"],g["run"],g["task"]):
@@ -85,5 +147,6 @@ def compatible(db,project,r,task,version):
     return len(events)==r["version"]-version and all(
         action in ("claim","submit") and other in r["tasks"] and other!=task
         and other not in t["needs"] and task not in r["tasks"][other]["needs"]
+        and not overlaps(t.get("resources",{}),r["tasks"][other].get("resources",{}))
         and set(t["paths"]).isdisjoint(r["tasks"][other]["paths"])
         for action,other in events)

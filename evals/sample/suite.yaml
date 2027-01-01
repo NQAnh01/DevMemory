@@ -1,0 +1,22 @@
+# Sample suite. Copy this folder outside the repo for real TTD tasks.
+repos:
+  # Keep repositories outside the DevMemory checkout. Create the sample with:
+  #   python3 scripts/eval_devagent.py sample-repo ~/devagent-eval/sample-repo
+  sample: ~/devagent-eval/sample-repo
+
+arms:
+  baseline:
+    # Claude Code without DevAgent. A separate config dir keeps ~/.claude/skills out.
+    # Sign in once with: CLAUDE_CONFIG_DIR=~/.claude-eval-baseline claude
+    agent: claude
+    env:
+      CLAUDE_CONFIG_DIR: ~/.claude-eval-baseline
+    args: [--permission-mode, acceptEdits, --allowedTools, "Bash(python3:*)"]
+    expect_skill: false
+  devagent:
+    # Claude Code with the installed /dev skill. The run pauses for your terminal approval.
+    agent: claude
+    prefix: "/dev "
+    args: [--permission-mode, acceptEdits, --allowedTools, "Bash(devagent:*) Bash(python3:*)"]
+    expect_skill: true
+    devagent: true

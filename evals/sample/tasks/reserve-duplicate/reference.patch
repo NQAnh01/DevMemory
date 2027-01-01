@@ -1,0 +1,12 @@
+diff --git a/inventory.py b/inventory.py
+index 47333ba..9414317 100644
+--- a/inventory.py
++++ b/inventory.py
+@@ -2,5 +2,7 @@ def reserve(stock, order_id, qty, reservations):
+     """Reserve qty units for an order. Returns the remaining stock."""
+     if qty <= 0 or qty > stock:
+         raise ValueError("invalid quantity")
++    if any(existing == order_id for existing, _ in reservations):
++        return stock
+     reservations.append((order_id, qty))
+     return stock - qty

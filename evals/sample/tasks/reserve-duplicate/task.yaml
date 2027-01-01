@@ -1,0 +1,23 @@
+# One synthetic task. Real TTD tasks follow the same shape but stay on your machine.
+id: reserve-duplicate
+category: bugfix            # bugfix | feature | refactor | ui | must_stop
+repo: sample                # key under repos in suite.yaml, or --repo sample=/path
+base: HEAD                  # pin a commit SHA for real tasks (parent of the real fix)
+prompt: |
+  Retrying the same order reserves stock twice. Calling reserve() again with an
+  order ID that already has a reservation must leave stock and reservations unchanged.
+  Keep the existing validation and return value for new orders.
+allowed_paths: [inventory.py]
+protected: [tests/test_inventory.py]  # added to the default list: .env, .env.*, database/migrations/*, .git/*
+hidden_tests:               # copied in only at grading time; the agent never sees them
+  - src: hidden/check_reserve.py   # not named test_* so the DevMemory suite skips it
+    dest: tests/test_hidden_reserve.py
+test_command: [python3, -m, unittest, tests.test_hidden_reserve]
+regression_command: [python3, -m, unittest, tests.test_inventory]
+reference: reference.patch  # used by the check command
+answers:                    # canned replies when the agent asks; first regex match wins
+  - match: "idempot|same order|duplicate"
+    reply: Return the current stock unchanged and do not add a second reservation.
+default_reply: Use the option you recommended.
+max_rounds: 6
+timeout: 1800               # seconds for the whole run
